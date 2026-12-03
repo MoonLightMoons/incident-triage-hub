@@ -7,7 +7,7 @@
 - 使用中文沟通、编写文档和提交信息。明确说明未知项，避免猜测。
 - 根目录为 Maven 工程，使用 Java 21、Spring Boot 3.3.x、MyBatis-Plus 3.5.x、MySQL 8.0。应用包名 `com.g01.incident`，按 Controller、Service、Mapper、DTO/VO 分层。
 - 数据库脚本统一放在 `sql/`，先执行 `schema.sql`，再按需导入开发环境的 `seed.sql`。本期通过 Knife4j 或 API 客户端演示。
-- 业务以 [需求规格](docs/REQUIREMENTS.md) 为准，接口以 [API 契约](docs/API.md) 为准，表结构和事务以 [系统设计](docs/PLAN.md) 为准。
+- 业务以 [需求规格](docs/design/requirements.md) 为准，接口以 [API 契约](docs/design/api.md) 为准，表结构以[数据库设计](docs/database/schema.md)为准，事务以[系统设计](docs/design/architecture.md)为准。
 
 ## 业务与技术约束
 
@@ -15,7 +15,7 @@
 - 服务端校验 JWT、当前账号状态、角色和令牌版本。工单查询、详情、时间轴及写入须校验角色和数据归属，操作者身份由服务端获取。
 - 工单仅允许需求规格中的状态流转。上报、认领定级、提交验证等关联写入与状态日志同事务。修改描述及流转校验版本，防重和并发以数据库约束及条件更新为准。
 - AI 建议由人工确认等级。无外部模型配置、调用异常或结果无效时使用本地规则。复评不得改写定级快照，外部调用放在数据库写事务之外。
-- 修改业务、表结构或接口时，同步维护对应需求、SQL、API 契约和验收用例。
+- 修改业务、表结构或接口时，同步维护对应需求、SQL、API 契约和验收用例。文档目录与认领流程见[文档首页](docs/README.md)及[阶段计划](docs/plans/README.md)。
 
 ## Git
 
@@ -27,5 +27,5 @@
 
 ## 自检
 
-- 后端变更运行 `mvn test`，交付前运行 `mvn clean verify`。测试业务行为时核对 [验收清单](docs/ACCEPTANCE.md)。
+- 后端变更运行 `mvn test`，交付前运行 `mvn clean verify`。测试业务行为时核对 [验收清单](docs/testing/acceptance.md)。
 - 文档变更检查链接、接口数量、状态流转及需求与用例的对应关系。尚未具备构建或测试条件时，说明未执行项及原因。

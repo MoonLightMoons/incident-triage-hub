@@ -1,11 +1,11 @@
 # T12｜操作手册
 
-待应用交付后执行。请求字段以 [API 契约](API.md) 为准。
+待应用交付后执行。请求字段以 [API 契约](../design/api.md) 为准。
 
 ## 1. 启动
 
 1. 安装 Java 21、Maven、MySQL 8.0，创建独立开发库。使用 MySQL 客户端依次执行 `SOURCE sql/schema.sql;`、`SOURCE sql/seed.sql;`。应用使用独立读写账号。
-2. 设置 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`JWT_SECRET`。首次联调不配置模型。完整变量见[系统设计](PLAN.md#6-配置运行和交付约束)。
+2. 设置 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`JWT_SECRET`。首次联调不配置模型。完整变量见[系统设计](../design/architecture.md#6-配置运行和交付约束)。
 3. 在仓库根目录构建并启动。
 
    ```powershell
@@ -48,5 +48,5 @@
 ## 4. 管理员操作
 
 - 维护账号、资产与分级标准，停用账号或资产前核查在途单。调整分数边界需提交四档 `scoreBands`。
-- 同一创建时间窗查询等级分布、高风险资产、AI 一致率报表。[统计口径](REQUIREMENTS.md#6-复盘与报表)
-- 生产环境使用 prod、独立数据库及专用管理员初始化。验证健康、登录、调试页关闭、日志脱敏，再按[验收清单](ACCEPTANCE.md)复验。
+- 同一创建时间窗查询等级分布、高风险资产、AI 一致率报表。[统计口径](../design/requirements.md#6-复盘与报表)
+- 生产环境使用 prod、独立数据库及专用管理员初始化。验证健康、登录、调试页关闭、日志脱敏，再按[验收清单](../testing/acceptance.md)复验。

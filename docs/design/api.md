@@ -1,6 +1,6 @@
 # T12｜API 契约
 
-共 32 个待实现接口。业务规则见[需求规格](REQUIREMENTS.md)。
+共 32 个待实现接口。业务规则见[需求规格](requirements.md)。
 
 ## 1. 公共约定
 
@@ -86,7 +86,7 @@
 | # | 方法与路径 | 权限及状态 | 入参与返回 |
 | --- | --- | --- | --- |
 | 26 | `POST /api/ai/preview-assess` | R | `assetId, title, description` → 无落库字段的评估。 |
-| 27 | `POST /api/incidents/{id}/ai-assess` | A 按归属或 M，限[可复评状态](REQUIREMENTS.md#5-ai-评估处置记录和时间轴) | 无正文，返回新增评估。模型调用期间版本、状态或权限变化时重新校验，过期结果不落库。 |
+| 27 | `POST /api/incidents/{id}/ai-assess` | A 按归属或 M，限[可复评状态](requirements.md#5-ai-评估处置记录和时间轴) | 无正文，返回新增评估。模型调用期间版本、状态或权限变化时重新校验，过期结果不落库。 |
 | 28 | `POST /api/incidents/{id}/actions` | A 本人负责，`IN_PROGRESS` | `actionType`（DIAGNOSE、MITIGATE、REPAIR、NOTIFY）、`actionDetail`、可选 `costMinutes` → 新记录。 |
 | 29 | `GET /api/incidents/{id}/timeline` | 登录、按归属 | 分页返回 STATUS、ACTION，时间升序，同时间 ACTION 优先、同类型 ID 升序。 |
 
@@ -96,7 +96,7 @@
 
 ## 6. 统计（3 个）
 
-仅 M，支持公共创建时间窗。口径见[统计需求](REQUIREMENTS.md#6-复盘与报表)。
+仅 M，支持公共创建时间窗。口径见[统计需求](requirements.md#6-复盘与报表)。
 
 | # | 方法与路径 | 返回 |
 | --- | --- | --- |
@@ -123,4 +123,4 @@
 | 500 | `50000` | 未预期服务端错误 |
 | 503 | `50301` | 健康检查数据库不可用 |
 
-认证 → 角色 → 资源存在性与归属 → 状态与版本。参数错误可在 `data.fieldErrors` 附 `{field, message}` 数组，错误响应不得回显凭据或底层堆栈。恢复步骤见[操作手册](WORKFLOW.md#3-异常处理)。
+认证 → 角色 → 资源存在性与归属 → 状态与版本。参数错误可在 `data.fieldErrors` 附 `{field, message}` 数组，错误响应不得回显凭据或底层堆栈。恢复步骤见[操作手册](../operations/workflow.md#3-异常处理)。
