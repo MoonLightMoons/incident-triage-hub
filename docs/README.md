@@ -4,15 +4,15 @@ Incident Triage Hub（T12）采用 Java 21、Spring Boot、MyBatis-Plus 和 MySQ
 
 ## 1. 三人接力分工
 
-| 负责部分 | 计划分工 | 后端与数据 | 前端页面 |
+| 负责部分 | 计划分工 | 主要工作 | 交付成果 |
 | --- | --- | --- | --- |
-| 工程底座与账号主数据 | A | 初始化全部 7 张表，完成用户、资产及字典业务 | 公共布局、登录注册、个人中心、用户/资产/分级规则 |
-| 完整工单业务 | B | 工单、状态日志、处置及首次评估 | 工单工作台、上报、详情、时间轴及各状态操作 |
-| AI 评估、统计与交付 | C | 复用评估及工单数据，接入模型并统计 | 预评估、复评、统计报表及完整页面联调 |
+| 完整后端 | A | 数据库、账号、工单、AI 评估、统计及接口测试 | 7 张表、32 个接口、可运行 JAR |
+| 完整前端 | B | Vue 工程、全部角色页面、AI 和报表交互、接口联调 | 可通过浏览器使用的完整系统 |
+| 系统验收与交付 | C | 全量回归、缺陷修复、MySQL 实测、部署及课程设计材料 | 可运行的交付包、验收报告、演示材料 |
 
 后端采用 `com.g01.incident` 分层结构。Controller 负责请求校验与响应，Service 负责业务、权限与事务，Mapper/XML 负责数据库访问。实体、DTO 和 VO 分开维护。
 
-前端统一在 `frontend/` 开发，复用 A 建立的布局、路由、会话及请求封装，页面划分与接口映射见[前端设计](design/frontend.md)。
+前端由 B 统一在 `frontend/` 开发，基于 A 交付的 API，建立公共布局、路由、会话及请求封装。页面划分与接口映射见[前端设计](design/frontend.md)。
 
 ## 2. 接口约定
 
@@ -34,9 +34,9 @@ docs/
 │   └── assessment.md            # AI 双引擎及规则评分
 ├── plans/
 │   ├── README.md                # 三人接力、交接规则
-│   ├── 01-foundation-and-design.md
-│   ├── 02-incident-workflow.md
-│   └── 03-ai-and-delivery.md
+│   ├── 01-backend.md
+│   ├── 02-frontend.md
+│   └── 03-testing-and-delivery.md
 ├── operations/
 │   └── workflow.md              # 启动与操作流程
 ├── testing/
@@ -49,4 +49,4 @@ docs/
 
 ## 4. 接力开发
 
-按 A → B → C 的顺序开发，验收通过后移交下一位。每人负责的接口、测试和交接条件见[三人接力开发计划](plans/README.md)。启动与联调见[操作手册](operations/workflow.md)。
+按完整后端 → 完整前端 → 系统验收与交付的顺序开发，验收通过后移交下一位。每人负责的内容、测试和交接条件见[三人接力开发计划](plans/README.md)。启动与联调见[操作手册](operations/workflow.md)。
