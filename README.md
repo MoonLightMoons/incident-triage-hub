@@ -15,9 +15,9 @@
 | [数据库设计](docs/database/schema.md) | 表、索引和查询 |
 | [AI 评估设计](docs/ai/assessment.md) | 双引擎与本地评分 |
 | [API 契约](docs/design/api.md) | 接口、参数、响应与错误码 |
-| [实施计划](docs/plans/README.md) | 开发顺序及三人分工 |
+| [实施计划](docs/plans/README.md) | 三人接力、开发内容与交接验收 |
 | [操作手册](docs/operations/workflow.md) | 启动与工单操作 |
 | [验收清单](docs/testing/acceptance.md) | 30 个验收用例与报表样例 |
 | [SQL 验证材料](docs/sql-evidence/README.md) | MySQL 实验记录与证据 |
 
-首个里程碑是从空库启动，在无外部模型的条件下走通一张工单的上报、定级、处置、验证和归档。
+开发顺序为工程底座与账号主数据（A）→ 完整离线工单业务（B）→ AI 评估、统计与交付（C）。
