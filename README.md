@@ -1,24 +1,41 @@
 # Incident Triage Hub｜事件分级与影响评估助手
 
-面向高校信息中心与企业 IT 运维团队的事件管理系统，支持 AI 辅助定级、工单处置、验证归档与复盘统计。外部模型不可用时使用本地规则。
+面向高校信息中心与企业 IT 运维团队的 Java Web 课设（T12）。支持事件上报、AI 辅助定级、处置、验证、归档与统计；外部模型不可用时使用本地规则。
 
-当前处于设计阶段。后端计划采用 Java 21、Spring Boot、MyBatis-Plus、MySQL 和 Maven；前端计划采用 Vue 3、TypeScript、Vite 和 Element Plus。提供 3 类角色、7 张表、32 个接口及对应的浏览器操作页面。
+当前处于设计阶段。技术栈为 Java 21、Spring Boot、MyBatis-Plus、MySQL、Maven，配套 Vue 3 + TypeScript 前端。规划 3 类角色、7 张表、32 个接口。
 
 ## 文档
 
-[文档首页](docs/README.md)包含模块划分、接口开发约定与完整目录。
-
 | 文档 | 内容 |
 | --- | --- |
-| [需求规格](docs/design/requirements.md) | 业务范围、权限、状态机、评估与统计规则 |
-| [系统设计](docs/design/architecture.md) | 架构、事务和配置 |
-| [前端设计](docs/design/frontend.md) | 页面、角色权限、交互及接口对接 |
-| [数据库设计](docs/database/schema.md) | 表、索引和查询 |
-| [AI 评估设计](docs/ai/assessment.md) | 双引擎与本地评分 |
-| [API 契约](docs/design/api.md) | 接口、参数、响应与错误码 |
-| [实施计划](docs/plans/README.md) | 三人接力、开发内容与交接验收 |
-| [操作手册](docs/operations/workflow.md) | 启动与工单操作 |
-| [验收清单](docs/testing/acceptance.md) | 30 个验收用例与报表样例 |
-| [SQL 验证材料](docs/sql-evidence/README.md) | MySQL 实验记录与证据 |
+| [需求](docs/requirements.md) | 功能、权限、状态机和统计规则 |
+| [后端设计](docs/backend.md) | 工程、七表、事务、AI 与配置 |
+| [API 契约](docs/api.md) | 32 个接口、字段及错误码 |
+| [前端设计](docs/frontend.md) | 页面与交互 |
+| [实施计划](docs/plan.md) | 三人职责、开发顺序、交接与交付 |
+| [验收清单](docs/acceptance.md) | 30 个用例及 MySQL 实验 |
 
-开发顺序为完整后端（A）→ 完整前端（B）→ 系统验收与交付（C）。A 交付数据库及全部 32 个接口，B 基于可运行的后端完成全部页面，C 负责全量测试、缺陷修复、部署及课程设计材料。各阶段验收后交接。
+后端按 A（账号、主数据）→ B（工单）→ C（AI、统计）接力；此外 A 负责部署和报告，B 负责验收和数据库实验，C 负责全部前端。
+
+## 运行
+
+以下是拟定启动方式，工程完成后执行。
+
+1. 安装 Java 21、Maven、MySQL 8.0 及工程指定 Node.js/pnpm。建立独立开发库，使用 MySQL 客户端执行 `SOURCE sql/schema.sql;`、`SOURCE sql/seed.sql;`。
+2. 配置 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`JWT_SECRET`（见[配置约定](docs/backend.md#5-配置与打包)）。首次运行可不配置外部模型，在根目录运行：
+
+   ```powershell
+   $env:SPRING_PROFILES_ACTIVE = 'dev'
+   mvn clean verify
+   java -jar target/incident-triage-hub.jar
+   ```
+
+3. 确认 `GET /api/health` 为 UP。后端可通过 Knife4j 或 API 客户端独立验证。在另一终端运行：
+
+   ```powershell
+   cd frontend
+   pnpm install --frozen-lockfile
+   pnpm dev
+   ```
+
+4. 打开 Vite 输出的地址（拟定默认 `http://localhost:5173`），登录三类演示账号完成[工单主线](docs/requirements.md#4-工单生命周期)。发布时前端执行 `pnpm build`，后端使用 prod，按[打包约定](docs/backend.md#5-配置与打包)部署。
