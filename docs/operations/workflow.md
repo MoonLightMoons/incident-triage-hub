@@ -1,10 +1,10 @@
 # T12｜操作手册
 
-待应用交付后执行。请求字段以 [API 契约](../design/api.md) 为准。
+待应用交付后执行。页面见[前端设计](../design/frontend.md)，接口联调时请求字段以 [API 契约](../design/api.md) 为准。
 
 ## 1. 启动
 
-1. 安装 Java 21、Maven、MySQL 8.0，创建独立开发库。使用 MySQL 客户端依次执行 `SOURCE sql/schema.sql;`、`SOURCE sql/seed.sql;`。应用使用独立读写账号。
+1. 安装 Java 21、Maven、MySQL 8.0 及工程锁定版本的 Node.js、pnpm，创建独立开发库。使用 MySQL 客户端依次执行 `SOURCE sql/schema.sql;`、`SOURCE sql/seed.sql;`。应用使用独立读写账号。
 2. 设置 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`JWT_SECRET`。首次联调不配置模型。完整变量见[系统设计](../design/architecture.md#6-配置运行和交付约束)。
 3. 在仓库根目录构建并启动。
 
@@ -14,24 +14,34 @@
    java -jar target/incident-triage-hub.jar
    ```
 
-4. 调用 `GET /api/health`，确认 UP。通过 Knife4j 或客户端调用 `POST /api/auth/login`，后续请求携带 `Authorization: Bearer <token>`。查询 `GET /api/auth/profile` 确认角色。
-5. 准备上报人、评估师、管理员及启用资产，核对四档规则。验收另备两名上报人和两名评估师。
+4. 调用 `GET /api/health`，确认 UP。在另一个终端从仓库根目录启动前端。
+
+   ```powershell
+   cd frontend
+   pnpm install --frozen-lockfile
+   pnpm dev
+   ```
+
+5. 打开 Vite 输出的本地地址（拟定默认 `http://localhost:5173`），通过登录页进入系统。准备上报人、评估师、管理员及启用资产，核对四档规则。验收另备两名上报人和两名评估师。
+6. 也可使用 Knife4j 或 API 客户端单独验证接口：调用 `POST /api/auth/login`，后续请求携带 `Authorization: Bearer <token>`，查询 `GET /api/auth/profile` 确认角色。
 
 ## 2. 处理一张工单
 
 以校园统一认证超时为例，填写故障发生时间、受影响功能、现象及范围。交接使用工单号，接口使用事件 ID。修改描述或流转携带最新 `version`。
 
-| 步骤 | 操作者 | 接口及操作 |
-| --- | --- | --- |
-| 预览（可选） | 上报人 | `POST /api/ai/preview-assess`，输入资产、标题和描述。 |
-| 上报 | 上报人 | `POST /api/incidents`，另填发生时间，保存 ID、单号、版本。待分诊时可 `PUT /api/incidents/{id}` 补描述。 |
-| 认领定级 | 评估师 | `GET /api/incidents` 查询待分诊池，`GET /api/incidents/{id}` 查看详情及评估。可 `POST /api/incidents/{id}/ai-assess` 复评，再调用 `POST /api/incidents/{id}/triage` 认领并确认等级。 |
-| 开始与处置 | 处理人 | `POST /api/incidents/{id}/start`，通过 `POST /api/incidents/{id}/actions` 记录实际操作。 |
-| 提请验证 | 处理人 | `POST /api/incidents/{id}/submit-verify`，填写修复结论、验证方法和预期。 |
-| 复测确认 | 原上报人 | 查时间轴按方法复测，`POST /api/incidents/{id}/verify`。通过填 `passed: true`，失败填 `passed: false` 和原因，退回原处理人。 |
-| 归档 | 管理员 | `GET /api/incidents/{id}/timeline` 核对处置、验证及定级详情，`POST /api/incidents/{id}/close`，可填复盘备注。 |
+| 步骤 | 操作者 | 浏览器操作 | API 编号 |
+| --- | --- | --- | --- |
+| 预览（可选） | 上报人 | 在「新建工单」填写资产、标题、描述，点击预评估。 | 26 |
+| 上报 | 上报人 | 补充发生时间并提交，记录工单号。待分诊时可在详情补充描述。 | 15、18 |
+| 认领定级 | 评估师 | 登录后在工单工作台筛选待分诊，打开详情查看评估，可先复评，再选择参考评估并认领定级。 | 16、17、27、19 |
+| 开始与处置 | 处理人 | 点击「开始处置」，追加实际处置记录。 | 20、28 |
+| 提请验证 | 处理人 | 点击「提请验证」，填写修复结论、验证方法和预期。 | 21 |
+| 复测确认 | 原上报人 | 登录后打开本人单，查时间轴按方法复测，选择通过或填写失败原因退回。 | 17、29、22 |
+| 归档 | 管理员 | 登录后筛选已解决单，核对详情及时间轴，点击「归档」，可填复盘备注。 | 16、17、29、25 |
 
 无补充及打回的主线创建版本为 0，归档为 5，共 6 条状态日志。
+
+独立接口演示按 [API 契约](../design/api.md)中对应编号调用，更新及流转传入最新 `version`。
 
 ## 3. 异常处理
 
@@ -47,6 +57,6 @@
 
 ## 4. 管理员操作
 
-- 维护账号、资产与分级标准，停用账号或资产前核查在途单。调整分数边界需提交四档 `scoreBands`。
-- 同一创建时间窗查询等级分布、高风险资产、AI 一致率报表。[统计口径](../design/requirements.md#6-复盘与报表)
-- 生产环境使用 prod、独立数据库及专用管理员初始化。验证健康、登录、调试页关闭、日志脱敏，再按[验收清单](../testing/acceptance.md)复验。
+- 登录后通过用户管理、资产目录及分级规则页面维护主数据，停用账号或资产前核查在途单。调整分数边界需提交四档 `scoreBands`。
+- 进入统计报表页，同一创建时间窗查询等级分布、高风险资产、AI 一致率。[统计口径](../design/requirements.md#6-复盘与报表)
+- 生产环境使用 prod、独立数据库及专用管理员初始化。前端在 `frontend/` 执行 `pnpm install --frozen-lockfile`、`pnpm build`，静态托管 `dist/` 并将 `/api` 转发后端。验证健康、浏览器登录、页面刷新、调试页关闭、日志脱敏，再按[验收清单](../testing/acceptance.md)复验。

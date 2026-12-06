@@ -6,6 +6,8 @@
 
 Java 21、Spring Boot 3.3.x、Maven、MySQL 8.0、MyBatis-Plus 3.5.x。使用 JJWT 0.12.x、BCrypt、Jakarta Validation、Knife4j（开发环境）、RestClient（兼容 OpenAI 协议的模型接口）。具体依赖小版本在工程初始化时固定。
 
+浏览器前端采用 Vue 3、TypeScript、Vite、Element Plus、Vue Router、Pinia 与 Axios。根目录保留 Maven 工程，`frontend/` 是独立的 pnpm 工程，通过 `/api` 调用 Spring Boot，页面直接复用现有接口。详见[前端设计](frontend.md)。
+
 ```text
 src/main/java/com/g01/incident/
 ├── common        # Result<T>、枚举、分页
@@ -18,6 +20,7 @@ src/main/java/com/g01/incident/
 └── model         # Entity、DTO、VO
 src/main/resources/mapper/  # XML 查询
 sql/                       # schema.sql、seed.sql
+frontend/                  # Vue 前端工程
 ```
 
 Controller 调用 Service，Service 负责权限、业务和事务，Mapper 访问数据库。单表条件使用 Wrapper，多表检索及聚合使用 Mapper XML。实体与 DTO/VO 分离。
@@ -62,6 +65,8 @@ Controller 调用 Service，Service 负责权限、业务和事务，Mapper 访�
 | `SPRING_PROFILES_ACTIVE, SERVER_PORT` | dev 开启 Knife4j，prod 关闭调试页及详细 SQL 日志；端口默认 8080。 |
 
 健康检查执行轻量数据库探活。Maven 固定打包 `target/incident-triage-hub.jar`。仓库配置仅使用占位值，密钥外置。
+
+开发时 Vite 代理 `/api` 至 Spring Boot（默认 `http://localhost:8080`）。前端执行 `pnpm build`，通过类型检查并生成 `frontend/dist/`；交付环境由静态服务托管该目录，将 `/api` 转发至后端，页面路由回退至 `index.html`。数据库、JWT 签名密钥及模型配置仅置于后端。
 
 ## 7. 课程要求对照
 

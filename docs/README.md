@@ -1,16 +1,18 @@
 # 模块与接口开发约定
 
-Incident Triage Hub（T12）采用 Java 21、Spring Boot、MyBatis-Plus 和 MySQL。当前处于设计阶段，应用及 SQL 脚本待实现。
+Incident Triage Hub（T12）采用 Java 21、Spring Boot、MyBatis-Plus 和 MySQL，前端采用 Vue 3 和 TypeScript。当前处于设计阶段，前后端应用及 SQL 脚本待实现。
 
 ## 1. 三人接力分工
 
-| 负责部分 | 计划分工 | 数据范围 | 设计依据 |
+| 负责部分 | 计划分工 | 后端与数据 | 前端页面 |
 | --- | --- | --- | --- |
-| 工程底座与账号主数据 | A | 初始化全部 7 张表，完成用户、资产及字典业务 | [架构](design/architecture.md)、[数据库](database/schema.md) |
-| 完整工单业务 | B | 工单、状态日志、处置及首次评估 | [生命周期](design/requirements.md#4-工单生命周期)、[事务](design/architecture.md#4-状态机和事务) |
-| AI 评估、统计与交付 | C | 复用评估及工单数据，接入模型并统计 | [AI 评估](ai/assessment.md)、[报表](design/requirements.md#6-复盘与报表) |
+| 工程底座与账号主数据 | A | 初始化全部 7 张表，完成用户、资产及字典业务 | 公共布局、登录注册、个人中心、用户/资产/分级规则 |
+| 完整工单业务 | B | 工单、状态日志、处置及首次评估 | 工单工作台、上报、详情、时间轴及各状态操作 |
+| AI 评估、统计与交付 | C | 复用评估及工单数据，接入模型并统计 | 预评估、复评、统计报表及完整页面联调 |
 
 后端采用 `com.g01.incident` 分层结构。Controller 负责请求校验与响应，Service 负责业务、权限与事务，Mapper/XML 负责数据库访问。实体、DTO 和 VO 分开维护。
+
+前端统一在 `frontend/` 开发，复用 A 建立的布局、路由、会话及请求封装，页面划分与接口映射见[前端设计](design/frontend.md)。
 
 ## 2. 接口约定
 
@@ -24,6 +26,7 @@ docs/
 ├── design/
 │   ├── requirements.md         # 业务需求与验收规则
 │   ├── architecture.md         # 架构、事务与配置
+│   ├── frontend.md             # 页面与交互设计
 │   └── api.md                  # HTTP 接口契约
 ├── database/
 │   └── schema.md                # 表、索引及查询设计
