@@ -8,7 +8,7 @@ Java 21、Spring Boot 3.3.x、Maven、MyBatis-Plus 3.5.x、MySQL 8.0；使用 JJ
 
 根目录为 Maven 工程，包名 `com.g01.incident`。`common` 提供统一响应、枚举及分页；`config/security/exception` 负责配置、认证及异常；`controller/service/mapper/model` 分别处理请求、业务事务、持久化和 Entity/DTO/VO。单表条件使用 Wrapper，联查与聚合 SQL 位于 `src/main/resources/mapper/`。
 
-## 2. 数据库（7 张表）
+## 2. 数据库（7 张业务表、1 张审计表）
 
 ID 为正整数自增主键；时间统一 UTC、`DATETIME(6)`；外键不级联删除历史。
 
@@ -21,6 +21,7 @@ ID 为正整数自增主键；时间统一 UTC、`DATETIME(6)`；外键不级联
 | `biz_ai_assessment` | `id, incident_id, engine_type, model_name, suggested_severity, impact_score, affected_scope, root_cause_guess, mitigation_steps, is_adopted, latency_ms, created_at` | 工单外键；时间、ID 升序首条为首次评估。 |
 | `biz_incident_action` | `id, incident_id, operator_id, action_type, action_detail, cost_minutes, verify_method, expected_result, created_at` | 工单、操作者外键；普通记录验证字段可空。 |
 | `biz_incident_status_log` | `id, incident_id, from_status, to_status, operator_id, remark, created_at` | 工单、操作者外键；首条原状态 NULL。 |
+| `sys_admin_audit_log` | `id, operator_id, target_type, target_id, action, before_json, after_json, request_id, created_at` | 操作者外键；目标类型为 USER、ASSET、SEVERITY_RULE，操作为 CREATE 或 UPDATE，前后值采用 JSON。仅追加，不得通过业务接口修改或删除。`(target_type, target_id, created_at, id)`、`request_id` 索引。 |
 
 索引：三张明细表用 `(incident_id, created_at, id)`；工单的 `reporter_id`、`assignee_id`、`status` 分别与 `(created_at,id)` 组成索引；报表用 `(asset_id, created_at)`、`(created_at, final_severity, status)`。工单号随机段冲突可有限重试，勿混淆防重键冲突。
 
@@ -36,7 +37,8 @@ ID 为正整数自增主键；时间统一 UTC、`DATETIME(6)`；外键不级联
 
 - `AuthInterceptor` 校验 JWT 签名、有效期、当前账号、角色及令牌版本，结束后清理上下文。Controller 用 `@RequireRole` 判断角色，Service 校验工单归属。操作者来自服务端上下文，SQL 使用参数绑定。
 - 管理员状态/角色变更在事务内加锁保护最后一名启用管理员；分级边界变更锁定四档并整组校验。
-- 用户、资产和规则变更提交成功后写管理审计日志（操作者、目标、前后值、时间、请求 ID）；工单状态日志与业务同事务。错误及模型降级日志脱敏并关联请求 ID。
+- 管理员改变用户角色或启停状态、新增或修改资产、修改分级规则时，在同一数据库事务内写业务数据和 `sys_admin_audit_log`，再一并提交；更新前锁定并读取目标旧值。只记录实际变更的允许字段；新增资产的 `before_json` 为 NULL，四档规则批量修改按变更档位分别记录，共用请求 ID。审计写入失败则业务整体回滚，返回 `50000`；失败的操作不留下成功审计记录。审计字段不得包含密码、密码摘要、Token、密钥等敏感信息，且不随普通业务响应返回。
+- 工单状态日志与业务同事务。普通错误及模型降级日志脱敏并关联请求 ID。
 
 `IncidentStateMachine` 按[状态机](requirements.md#4-工单生命周期)判断合法流转。关联写入通过 Spring 事务整体回滚：
 

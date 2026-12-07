@@ -2,14 +2,14 @@
 
 面向高校信息中心与企业 IT 运维团队的 Java Web 课设（T12）。支持事件上报、AI 辅助定级、处置、验证、归档与统计；外部模型不可用时使用本地规则。
 
-当前处于设计阶段。技术栈为 Java 21、Spring Boot、MyBatis-Plus、MySQL、Maven，配套 Vue 3 + TypeScript 前端。规划 3 类角色、7 张表、32 个接口。
+当前处于设计阶段。技术栈为 Java 21、Spring Boot、MyBatis-Plus、MySQL、Maven，配套 Vue 3 + TypeScript 前端。规划 3 类角色、7 张业务表、1 张管理审计表、32 个接口。
 
 ## 文档
 
 | 文档 | 内容 |
 | --- | --- |
 | [需求](docs/requirements.md) | 功能、权限、状态机和统计规则 |
-| [后端设计](docs/backend.md) | 工程、七表、事务、AI 与配置 |
+| [后端设计](docs/backend.md) | 工程、数据库、事务、AI 与配置 |
 | [API 契约](docs/api.md) | 32 个接口、字段及错误码 |
 | [前端设计](docs/frontend.md) | 页面与交互 |
 | [实施计划](docs/plan.md) | 三人职责、开发顺序、交接与交付 |
