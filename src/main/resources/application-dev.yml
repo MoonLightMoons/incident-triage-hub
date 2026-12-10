@@ -1,0 +1,23 @@
+logging:
+  level:
+    root: info
+    com.g01.incident: debug
+    # 开发环境打印 SQL 与参数，生产环境禁止
+    com.g01.incident.mapper: debug
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+knife4j:
+  enable: true
+  production: false
+  setting:
+    language: zh_cn
+
+app:
+  jwt:
+    # 仅供本地开发使用的占位密钥（Base64 解码后 46 字节）；生产环境改用 JWT_SECRET 注入
+    secret: ${JWT_SECRET:ZGV2LW9ubHktc2VjcmV0LWtleS1tdXN0LWJlLWF0LWxlYXN0LTMyLWJ5dGVzIQ==}

@@ -1,0 +1,18 @@
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+knife4j:
+  enable: false
+  production: true
+
+logging:
+  level:
+    root: info
+    com.g01.incident: info
+    # 生产环境强制关闭 SQL 明细打印
+    com.g01.incident.mapper: info
+  file:
+    name: ${LOG_PATH:./logs}/incident-triage-hub.log
