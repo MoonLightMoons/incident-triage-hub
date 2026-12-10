@@ -1,3 +1,8 @@
+# Windows 本机 8080 常被动系统保留端口段占用（绑定报 WSAEACCES 10013），
+# 开发环境默认改用 9001；仍可通过 SERVER_PORT 覆盖。
+server:
+  port: ${SERVER_PORT:9001}
+
 logging:
   level:
     root: info

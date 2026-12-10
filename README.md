@@ -2,7 +2,7 @@
 
 面向高校信息中心与企业 IT 运维团队的事件分级与应急处置后端系统。系统围绕“上报人提单 → 评估师参考 AI 建议人工定级与处置 → 原上报人复测验证 → 管理员复盘归档”构建完整闭环；在未配置外部模型或模型服务不可用时，自动切换至本地规则引擎，确保核心工单流程稳定流转。
 
-**项目状态：设计定稿，待开发实现。** 当前仓库仅包含设计规范与交付基线文档；应用代码、数据库脚本、运行配置与自动化测试均按本套文档实施交付。
+**项目状态：阶段一（工程骨架与数据库基线）已交付，接口开发进行中。** 设计规范以 `docs/` 为准；可运行的 Spring Boot 工程、数据库脚本与自动化测试已提交至 `feat/stage1-foundation` 分支。当前对外可用端点仅 `GET /api/health`，其余 31 个接口按分工阶段推进。
 
 | 查阅场景 | 核心文档与内容概要 |
 | --- | --- |
@@ -14,3 +14,41 @@
 | 执行集成测试、联调回归与答辩准备 | [验收清单](docs/ACCEPTANCE.md)：30 个验收用例、统计复算固定样本与交付检查项。 |
 
 首个开发里程碑：**从空库初始化，在不配置外部模型的情况下，走通一张工单从 `PENDING_TRIAGE` 到 `CLOSED` 的完整主线。**
+
+---
+
+## 快速开始（本地开发）
+
+环境要求：**JDK 21 及以上**、Maven 3.9+、MySQL 8.0。低于 JDK 21 直接编译失败（工程启用了 21 的语法特性）。
+
+```powershell
+# 1. 建库并初始化（顺序固定：先 schema 后 seed；seed 幂等，可重复执行）
+mysql -uroot -p -e "CREATE DATABASE IF NOT EXISTS incident_triage_dev DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
+mysql -uroot -p --default-character-set=utf8mb4 incident_triage_dev -e "source sql/schema.sql"
+mysql -uroot -p --default-character-set=utf8mb4 incident_triage_dev -e "source sql/seed.sql"
+
+# 2. 环境变量（可参照 .env.example）
+$env:SPRING_PROFILES_ACTIVE = 'dev'
+$env:DB_URL      = 'jdbc:mysql://127.0.0.1:3306/incident_triage_dev?serverTimezone=UTC&useSSL=false&characterEncoding=utf8&allowPublicKeyRetrieval=true'
+$env:DB_USERNAME = 'root'
+$env:DB_PASSWORD = '你的口令'
+
+# 3. 构建与测试
+mvn clean verify
+
+# 4. 启动
+java -jar target/incident-triage-hub.jar
+
+# 5. 验证（期望 code=200、data.status=UP）
+Invoke-RestMethod http://localhost:9001/api/health
+```
+
+要点：
+
+- **端口**：`dev` profile 默认 **9001**（Windows 的 8080 位于系统保留端口段，绑定会报 10013），可用 `SERVER_PORT` 覆盖。
+- **接口文档**：dev 环境 Knife4j 位于 `http://localhost:9001/doc.html`。
+- **演示账号**：`r1`/`r2`（上报人）、`a1`/`a2`（评估师）、`m1`/`m2`（管理员），口令统一 `Passw0rd!2026`，**仅限隔离的开发环境**。
+- **生产部署**：`SPRING_PROFILES_ACTIVE=prod`，`JWT_SECRET` 必须注入（Base64 编码、解码后 ≥32 字节，未注入则启动失败）；只执行 `schema.sql`，**不得执行 `seed.sql`**。
+- **时间口径**：库内 `DATETIME(6)` 按 UTC 语义存储，服务层取当前时间须注入 `Clock`（见 `TimeConfig`），禁止直接 `LocalDateTime.now()`。
+
+已知边界（阶段一）：认证拦截器目前仅校验 JWT 签名与有效期，**尚未回查账号状态与 `token_version`**；因此"停用账号即时生效""改密后旧令牌失效"与首个管理员引导等能力随阶段二交付，验收用例 QA-04/QA-05 在阶段一不适用。
