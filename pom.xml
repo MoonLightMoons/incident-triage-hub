@@ -24,6 +24,8 @@
         <mybatis-plus.version>3.5.9</mybatis-plus.version>
         <jjwt.version>0.12.6</jjwt.version>
         <knife4j.version>4.5.0</knife4j.version>
+        <!-- 与目标数据库 MySQL 8.4 LTS 对齐（Spring Boot 3.3.5 默认托管 8.3.0，此处显式升级） -->
+        <mysql-connector.version>8.4.0</mysql-connector.version>
     </properties>
 
     <dependencies>
@@ -51,6 +53,7 @@
         <dependency>
             <groupId>com.mysql</groupId>
             <artifactId>mysql-connector-j</artifactId>
+            <version>${mysql-connector.version}</version>
             <scope>runtime</scope>
         </dependency>
 

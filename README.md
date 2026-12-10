@@ -19,7 +19,7 @@
 
 ## 快速开始（本地开发）
 
-环境要求：**JDK 21 及以上**、Maven 3.9+、MySQL 8.0。低于 JDK 21 直接编译失败（工程启用了 21 的语法特性）。
+环境要求：**JDK 21 及以上**、Maven 3.9+、MySQL 8.4。低于 JDK 21 直接编译失败（工程启用了 21 的语法特性）。
 
 ```powershell
 # 1. 建库并初始化（顺序固定：先 schema 后 seed；seed 幂等，可重复执行）
@@ -50,5 +50,25 @@ Invoke-RestMethod http://localhost:9001/api/health
 - **演示账号**：`r1`/`r2`（上报人）、`a1`/`a2`（评估师）、`m1`/`m2`（管理员），口令统一 `Passw0rd!2026`，**仅限隔离的开发环境**。
 - **生产部署**：`SPRING_PROFILES_ACTIVE=prod`，`JWT_SECRET` 必须注入（Base64 编码、解码后 ≥32 字节，未注入则启动失败）；只执行 `schema.sql`，**不得执行 `seed.sql`**。
 - **时间口径**：库内 `DATETIME(6)` 按 UTC 语义存储，服务层取当前时间须注入 `Clock`（见 `TimeConfig`），禁止直接 `LocalDateTime.now()`。
+
+### MySQL 8.4 注意事项
+
+数据库基线为 **MySQL 8.4 LTS**，驱动锁定 `mysql-connector-j:8.4.0`（Spring Boot 3.3.5 默认托管 8.3.0，已在 `pom.xml` 显式升级）。相对 8.0 的差异中，只有第一条会实际卡住启动：
+
+1. **`mysql_native_password` 在 8.4 默认已关闭。** 从 8.0 迁移过来的旧账号若仍使用该插件，会被拒绝连接（`Access denied` / `plugin cannot be loaded`）。改用 `caching_sha2_password`：
+
+   ```sql
+   ALTER USER 'incident_app'@'%' IDENTIFIED WITH caching_sha2_password BY '你的口令';
+   FLUSH PRIVILEGES;
+   ```
+
+   ```powershell
+   # 排查当前账号用的是哪种插件（输出含 mysql_native_password 即为需要改）
+   mysql -uroot -p -e "select user,host,plugin from mysql.user where user='incident_app';"
+   ```
+
+2. **`caching_sha2_password` 走非 SSL 连接时**，JDBC URL 必须带 `allowPublicKeyRetrieval=true`（`.env.example` 与 README 示例均已包含），否则报 `Public Key Retrieval is not allowed`。
+3. **`mysql_upgrade` 已移除**（8.0.16 起弃用），原地升级由 `mysqld` 启动时自动完成，无需再执行该命令。
+4. `seed.sql` 使用的 `ON DUPLICATE KEY UPDATE ... VALUES(col)` 在 8.4 仍受支持（自 8.0.20 起标记 deprecated，会打告警但不影响执行）；`utf8mb4_0900_ai_ci` 与 `DATETIME(6)` 在 8.4 行为不变。
 
 已知边界（阶段一）：认证拦截器目前仅校验 JWT 签名与有效期，**尚未回查账号状态与 `token_version`**；因此"停用账号即时生效""改密后旧令牌失效"与首个管理员引导等能力随阶段二交付，验收用例 QA-04/QA-05 在阶段一不适用。

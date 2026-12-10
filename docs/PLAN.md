@@ -4,7 +4,7 @@
 
 ## 1. 应用边界和模块
 
-工程技术基线采用 **Java 21 + Spring Boot 3.3.x + Maven**（具体小版本在初始化工程时固化至 `pom.xml`），关系型数据库采用 **MySQL 8.0**。持久层使用 **MyBatis-Plus 3.5.x**：简单单表条件检索使用 Wrapper，多表关联、动态条件过滤与分组聚合统计统一使用 Mapper XML 编写。认证与安全采用 `jjwt 0.12.x` 与 `BCryptPasswordEncoder`；入参校验使用 Jakarta Validation；开发环境通过 Knife4j 自动生成 OpenAPI 交互文档。外部大模型适配层基于 Spring `RestClient` 调用兼容 OpenAI 协议的 HTTP 接口。
+工程技术基线采用 **Java 21 + Spring Boot 3.3.x + Maven**（具体小版本在初始化工程时固化至 `pom.xml`），关系型数据库采用 **MySQL 8.4**。持久层使用 **MyBatis-Plus 3.5.x**：简单单表条件检索使用 Wrapper，多表关联、动态条件过滤与分组聚合统计统一使用 Mapper XML 编写。认证与安全采用 `jjwt 0.12.x` 与 `BCryptPasswordEncoder`；入参校验使用 Jakarta Validation；开发环境通过 Knife4j 自动生成 OpenAPI 交互文档。外部大模型适配层基于 Spring `RestClient` 调用兼容 OpenAI 协议的 HTTP 接口。
 
 ```mermaid
 flowchart LR
@@ -12,7 +12,7 @@ flowchart LR
     Auth --> Web[Controller 与入参校验]
     Web --> Service[业务 Service 与事务控制]
     Service --> Mapper[Mapper 接口与 XML]
-    Mapper --> DB[(MySQL 8.0)]
+    Mapper --> DB[(MySQL 8.4)]
     Service --> Engine[智能评估服务]
     Engine --> Rules[本地规则引擎]
     Engine --> Model[获准的外部大模型]
