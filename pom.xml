@@ -24,7 +24,8 @@
         <mybatis-plus.version>3.5.9</mybatis-plus.version>
         <jjwt.version>0.12.6</jjwt.version>
         <knife4j.version>4.5.0</knife4j.version>
-        <!-- 与目标数据库 MySQL 8.4 LTS 对齐（Spring Boot 3.3.5 默认托管 8.3.0，此处显式升级） -->
+        <!-- 与目标数据库 MySQL 8.4 LTS（团队统一 8.4.13）对齐：Connector/J 的 8.4 线
+             仅一个发行版，服务全部 8.4.x 服务端；Boot 3.3.5 默认托管 8.3.0，此处显式升级 -->
         <mysql-connector.version>8.4.0</mysql-connector.version>
     </properties>
 
