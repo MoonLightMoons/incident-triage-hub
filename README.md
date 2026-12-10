@@ -41,8 +41,8 @@ $env:DB_PASSWORD = '你的口令'
 # 3. 构建与测试
 mvn clean verify
 
-# 4. 启动
-java -jar target/incident-triage-hub.jar
+# 4. 启动（Windows 控制台为 GBK 时，带编码参数避免日志中文乱码）
+java -Dstdout.encoding=GBK -Dstderr.encoding=GBK -jar target/incident-triage-hub.jar
 
 # 5. 验证（期望 code=200、data.status=UP）
 Invoke-RestMethod http://localhost:9001/api/health
@@ -55,6 +55,9 @@ Invoke-RestMethod http://localhost:9001/api/health
 - **演示账号**：`r1`/`r2`（上报人）、`a1`/`a2`（评估师）、`m1`/`m2`（管理员），口令统一 `Passw0rd!2026`，**仅限隔离的开发环境**。
 - **生产部署**：`SPRING_PROFILES_ACTIVE=prod`，`JWT_SECRET` 必须注入（Base64 编码、解码后 ≥32 字节，未注入则启动失败）；只执行 `schema.sql`，**不得执行 `seed.sql`**。
 - **时间口径**：库内 `DATETIME(6)` 按 UTC 语义存储，服务层取当前时间须注入 `Clock`（见 `TimeConfig`），禁止直接 `LocalDateTime.now()`。
+- **日志编码**：Windows 控制台默认代码页为 GBK（936），而 JDK 18+ 默认以 UTF-8 输出，不加参数时日志中文会乱码（表现为 `鏈彂鐜?` 之类）。启动时加 `-Dstdout.encoding=GBK -Dstderr.encoding=GBK`，或先执行 `chcp 65001` 把控制台切到 UTF-8。Linux / 容器环境无需该参数。
+- **端口占用**：若报 `Web server failed to start. Port 9001 was already in use`，用 `Get-NetTCPConnection -State Listen -LocalPort 9001 | Select-Object OwningProcess` 查出 PID 后 `Stop-Process -Id <PID> -Force`。
+- **演示账号口令**：README 与 `.env.example` 里的 `你的口令` / `change-me` 均为占位符，必须替换为真实口令，否则应用能启动但数据库连接失败，`/api/health` 返回 `DOWN`。
 
 ### MySQL 版本与 8.4 注意事项
 
