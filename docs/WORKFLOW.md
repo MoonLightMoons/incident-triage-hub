@@ -4,7 +4,7 @@
 
 ## 1. 初始化并检查环境
 
-1. **检查基础依赖：** 准备 Java 21、Maven 与 MySQL 8.4，在终端分别执行 `java -version`、`mvn -v`、`mysql --version` 确认版本就绪。创建独立的开发数据库（如 `incident_triage_dev`）；使用具备建表权限的账号执行初始化脚本，应用运行时连接建议使用仅具备读写权限的数据库账号。
+1. **检查基础依赖：** 准备 Java 21、Maven 与 MySQL 8.0 及以上（基线 8.4），在终端分别执行 `java -version`、`mvn -v`、`mysql --version` 确认版本就绪。创建独立的开发数据库（如 `incident_triage_dev`）；使用具备建表权限的账号执行初始化脚本，应用运行时连接建议使用仅具备读写权限的数据库账号。
 2. **导入建表与种子脚本：** 在仓库根目录下启动 MySQL 客户端并连接开发库，依次执行 `SOURCE sql/schema.sql;` 与 `SOURCE sql/seed.sql;`。注意：`seed.sql` 中的演示数据仅限开发与联调环境使用；生产环境部署时仅导入 `schema.sql`，并通过专用初始化流程创建首个管理员账号及 `P0`–`P3` 分级字典。
 3. **配置环境变量并启动服务：** 对照[运行配置](PLAN.md#6-配置运行和交付约束)，在当前终端会话中注入 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD` 与 `JWT_SECRET`。首次启动建议不配置外部模型凭据（`AI_API_KEY`），优先验证本地规则引擎可独立支撑全流程。激活 `dev` 环境后构建并启动应用：
 

@@ -19,9 +19,14 @@
 
 ## 快速开始（本地开发）
 
-环境要求：**JDK 21 及以上**、Maven 3.9+、MySQL 8.4。低于 JDK 21 直接编译失败（工程启用了 21 的语法特性）。
+环境要求：**JDK 21 及以上**、Maven 3.9+、**MySQL 8.0 及以上（基线 8.4，已在 8.0.45 与 8.4 上验证脚本与驱动双兼容）**。低于 JDK 21 直接编译失败（工程启用了 21 的语法特性）。
 
 ```powershell
+# 0. 若终端提示找不到 mysql / mvn，先确认可执行文件在 PATH 中
+#    Windows 下 MySQL 的 bin 目录不在 PATH 是常见情况，按实际安装路径追加：
+$env:Path += ";C:\Program Files\MySQL\MySQL Server 8.0\bin"   # 或 D:\MySQL\MySQL Server 8.0\bin
+#    未安装 Maven 时，可在 IDE 的 Maven 面板执行 clean + verify，或安装后重开终端使 PATH 生效。
+
 # 1. 建库并初始化（顺序固定：先 schema 后 seed；seed 幂等，可重复执行）
 mysql -uroot -p -e "CREATE DATABASE IF NOT EXISTS incident_triage_dev DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
 mysql -uroot -p --default-character-set=utf8mb4 incident_triage_dev -e "source sql/schema.sql"
@@ -51,9 +56,9 @@ Invoke-RestMethod http://localhost:9001/api/health
 - **生产部署**：`SPRING_PROFILES_ACTIVE=prod`，`JWT_SECRET` 必须注入（Base64 编码、解码后 ≥32 字节，未注入则启动失败）；只执行 `schema.sql`，**不得执行 `seed.sql`**。
 - **时间口径**：库内 `DATETIME(6)` 按 UTC 语义存储，服务层取当前时间须注入 `Clock`（见 `TimeConfig`），禁止直接 `LocalDateTime.now()`。
 
-### MySQL 8.4 注意事项
+### MySQL 版本与 8.4 注意事项
 
-数据库基线为 **MySQL 8.4 LTS**，驱动锁定 `mysql-connector-j:8.4.0`（Spring Boot 3.3.5 默认托管 8.3.0，已在 `pom.xml` 显式升级）。相对 8.0 的差异中，只有第一条会实际卡住启动：
+支持 **MySQL 8.0 及以上**，基线为 **8.4 LTS**。驱动锁定 `mysql-connector-j:8.4.0`（Spring Boot 3.3.5 默认托管 8.3.0，已在 `pom.xml` 显式升级；该驱动同时兼容 8.0 与 8.4 服务端）。已在 **8.0.45** 与 **8.4** 上验证 `schema.sql` / `seed.sql` 可正常执行。以下是使用 8.4 时相对 8.0 的差异，只有第一条会实际卡住连接：
 
 1. **`mysql_native_password` 在 8.4 默认已关闭。** 从 8.0 迁移过来的旧账号若仍使用该插件，会被拒绝连接（`Access denied` / `plugin cannot be loaded`）。改用 `caching_sha2_password`：
 
@@ -70,5 +75,14 @@ Invoke-RestMethod http://localhost:9001/api/health
 2. **`caching_sha2_password` 走非 SSL 连接时**，JDBC URL 必须带 `allowPublicKeyRetrieval=true`（`.env.example` 与 README 示例均已包含），否则报 `Public Key Retrieval is not allowed`。
 3. **`mysql_upgrade` 已移除**（8.0.16 起弃用），原地升级由 `mysqld` 启动时自动完成，无需再执行该命令。
 4. `seed.sql` 使用的 `ON DUPLICATE KEY UPDATE ... VALUES(col)` 在 8.4 仍受支持（自 8.0.20 起标记 deprecated，会打告警但不影响执行）；`utf8mb4_0900_ai_ci` 与 `DATETIME(6)` 在 8.4 行为不变。
+
+### 多人开发的数据库约定
+
+**数据库各自本地独立，不共享同一实例。** 这不是网络限制问题，而是流程要求：验收标准要求「从空库执行 `schema.sql` 与 `seed.sql` 初始化」，共享库会导致数据互相覆盖、统计复算样本被污染、并发用例（QA-06）偶发失败。
+
+- 每名成员按上面「快速开始」在本机建库。`schema.sql` 与幂等的 `seed.sql` 保证各人初始数据完全一致。
+- 部署服务器上的库（含 `192.168.2.4`）仅用于部署验证与答辩演示，不对团队开放日常开发。
+- 确需临时共享时，走 Tailscale 组网访问私网地址，并为**每名成员单独建账号**：禁止共用 `root`，禁止授予 `DROP`。
+- 连接不同实例只需覆盖 `DB_URL` 环境变量；代码与文档默认值（`127.0.0.1:3306`）无需改动。
 
 已知边界（阶段一）：认证拦截器目前仅校验 JWT 签名与有效期，**尚未回查账号状态与 `token_version`**；因此"停用账号即时生效""改密后旧令牌失效"与首个管理员引导等能力随阶段二交付，验收用例 QA-04/QA-05 在阶段一不适用。
