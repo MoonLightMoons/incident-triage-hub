@@ -41,8 +41,9 @@ $env:DB_PASSWORD = '你的口令'
 # 3. 构建与测试
 mvn clean verify
 
-# 4. 启动（Windows 控制台为 GBK 时，带编码参数避免日志中文乱码；PowerShell 必须加引号）
-java "-Dstdout.encoding=GBK" "-Dstderr.encoding=GBK" -jar target/incident-triage-hub.jar
+# 4. 启动（Windows 控制台默认 GBK，先切 UTF-8 代码页，日志中文才不乱码）
+chcp 65001 | Out-Null
+java -jar target/incident-triage-hub.jar
 
 # 5. 验证（期望 code=200、data.status=UP）
 #    用 curl.exe 而非 Invoke-RestMethod：PowerShell 5.1 遇到 503 会抛异常、看不到响应体
@@ -56,18 +57,22 @@ curl.exe -s http://localhost:9001/api/health
 - **演示账号**：`r1`/`r2`（上报人）、`a1`/`a2`（评估师）、`m1`/`m2`（管理员），口令统一 `Passw0rd!2026`，**仅限隔离的开发环境**。
 - **生产部署**：`SPRING_PROFILES_ACTIVE=prod`，`JWT_SECRET` 必须注入（Base64 编码、解码后 ≥32 字节，未注入则启动失败）；只执行 `schema.sql`，**不得执行 `seed.sql`**。
 - **时间口径**：库内 `DATETIME(6)` 按 UTC 语义存储，服务层取当前时间须注入 `Clock`（见 `TimeConfig`），禁止直接 `LocalDateTime.now()`。
-- **日志编码**：Windows 控制台默认代码页为 GBK（936），而 JDK 18+ 默认以 UTF-8 输出，不加参数时日志中文会乱码（表现为 `鏈彂鐜?` 之类）。启动时加 `-Dstdout.encoding=GBK -Dstderr.encoding=GBK`，或先执行 `chcp 65001` 把控制台切到 UTF-8。Linux / 容器环境无需该参数。
+- **日志编码**：Windows 控制台默认代码页为 GBK（936），而 Spring Boot 的 logback 控制台输出默认是 UTF-8，不处理时日志中文乱码（表现为 `鏈彂鐜?` 之类）。
 
-  **PowerShell 必须给这两个参数加引号**，否则报 `错误: 找不到或无法加载主类 .encoding=GBK`——PowerShell 会在 `-Dstdout` 处把参数劈成两段，`.encoding=GBK` 被当成主类名：
+  注意 **`-Dstdout.encoding=GBK` 不能解决这个问题**：该参数只影响 `System.out`，而日志走 logback 自己的字符集——`CONSOLE_LOG_CHARSET = ${CONSOLE_LOG_CHARSET:-${file.encoding:-UTF-8}}`，JDK 18+ 的 `file.encoding` 恒为 UTF-8（JEP 400），所以日志始终按 UTF-8 输出。两种正确做法，任选其一：
 
   ```powershell
-  # 正确
-  java "-Dstdout.encoding=GBK" "-Dstderr.encoding=GBK" -jar target\incident-triage-hub.jar
-  # 错误（会报 ClassNotFoundException: /encoding=GBK）
-  java -Dstdout.encoding=GBK -Dstderr.encoding=GBK -jar target\incident-triage-hub.jar
+  # 做法 A（推荐）：把控制台切到 UTF-8，与日志输出一致，不改任何 JVM 参数
+  chcp 65001 | Out-Null
+  java -jar target\incident-triage-hub.jar
+
+  # 做法 B：让 logback 按 GBK 输出（适合必须保留 GBK 控制台的场景）
+  java "-DCONSOLE_LOG_CHARSET=GBK" -jar target\incident-triage-hub.jar
   ```
 
-  替代做法：`$env:JAVA_TOOL_OPTIONS = '-Dstdout.encoding=GBK -Dstderr.encoding=GBK'`，无需改启动命令，代价是每次启动多打印一行 `Picked up JAVA_TOOL_OPTIONS:`。
+  **PowerShell 下给 JVM 传 `-D` 参数必须加引号**，否则报 `错误: 找不到或无法加载主类 .encoding=GBK`——PowerShell 会在 `-Dxxx` 处把参数劈成两段，后半截被当成主类名（已在 PowerShell 5.1 + OpenJDK 24 实测复现）。
+
+  Linux / 容器环境均为 UTF-8，无需上述处理。
 - **端口占用**：若报 `Web server failed to start. Port 9001 was already in use`，用 `Get-NetTCPConnection -State Listen -LocalPort 9001 | Select-Object OwningProcess` 查出 PID 后 `Stop-Process -Id <PID> -Force`。
 - **演示账号口令**：README 与 `.env.example` 里的 `你的口令` / `change-me` 均为占位符，必须替换为真实口令，否则应用能启动但数据库连接失败，`/api/health` 返回 `DOWN`。
 
