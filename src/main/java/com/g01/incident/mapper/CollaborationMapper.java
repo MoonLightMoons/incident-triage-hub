@@ -32,7 +32,7 @@ public interface CollaborationMapper {
 
     int insertAssessment(AssessmentInsertRow row);
 
-    AssessmentVO selectAssessmentById(@Param("id") long assessmentId);
+    AssessmentVO selectAssessmentById(@Param("assessmentId") long assessmentId);
 
     AssessmentVO selectFirstAssessment(@Param("incidentId") long incidentId);
 
@@ -42,7 +42,7 @@ public interface CollaborationMapper {
 
     long countAssessments(@Param("incidentId") long incidentId);
 
-    int markAssessmentAdopted(@Param("id") long assessmentId);
+    int markAssessmentAdopted(@Param("assessmentId") long assessmentId);
 
     int insertAction(ActionInsertRow row);
 }

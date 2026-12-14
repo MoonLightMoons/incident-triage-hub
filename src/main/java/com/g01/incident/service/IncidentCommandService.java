@@ -110,7 +110,7 @@ public class IncidentCommandService {
         int rows = incidentMapper.updateDescription(id, me.userId(), request.version(), description,
                 LocalDateTime.now(clock));
         if (rows == 0) {
-            throw conflict(id, from, request.version());
+            throw conflict(id, from, from, request.version());
         }
         return summaryOf(id);
     }
@@ -148,7 +148,7 @@ public class IncidentCommandService {
                 reference.getId(), triageReason, reference.getSuggestedSeverity(),
                 reference.getImpactScore(), LocalDateTime.now(clock));
         if (rows == 0) {
-            throw conflict(id, from, request.version());
+            throw conflict(id, from, IncidentStatus.TRIAGED, request.version());
         }
         if (consistent) {
             assessmentPort.markAdopted(reference.getId());
@@ -170,7 +170,7 @@ public class IncidentCommandService {
         LocalDateTime now = LocalDateTime.now(clock);
         int rows = incidentMapper.start(id, me.userId(), request.version(), now);
         if (rows == 0) {
-            throw conflict(id, from, request.version());
+            throw conflict(id, from, IncidentStatus.IN_PROGRESS, request.version());
         }
         appendLog(id, from, IncidentStatus.IN_PROGRESS, me.userId(), trimToNull(request.remark()), now);
         return summaryOf(id);
@@ -192,7 +192,7 @@ public class IncidentCommandService {
         LocalDateTime now = LocalDateTime.now(clock);
         int rows = incidentMapper.submitVerify(id, me.userId(), request.version(), now);
         if (rows == 0) {
-            throw conflict(id, from, request.version());
+            throw conflict(id, from, IncidentStatus.PENDING_VERIFY, request.version());
         }
         actionPort.recordRepair(id, me.userId(),
                 requireText(request.repairSummary(), "修复结论"),
@@ -229,7 +229,7 @@ public class IncidentCommandService {
                 ? incidentMapper.verifyPass(id, me.userId(), request.version(), now)
                 : incidentMapper.verifyReject(id, me.userId(), request.version(), now);
         if (rows == 0) {
-            throw conflict(id, from, request.version());
+            throw conflict(id, from, target, request.version());
         }
         appendLog(id, from, target, me.userId(), reason, now);
         return summaryOf(id);
@@ -249,7 +249,7 @@ public class IncidentCommandService {
         LocalDateTime now = LocalDateTime.now(clock);
         int rows = incidentMapper.reject(id, request.version(), now);
         if (rows == 0) {
-            throw conflict(id, from, request.version());
+            throw conflict(id, from, IncidentStatus.REJECTED, request.version());
         }
         appendLog(id, from, IncidentStatus.REJECTED, me.userId(), reason, now);
         return summaryOf(id);
@@ -270,7 +270,7 @@ public class IncidentCommandService {
         LocalDateTime now = LocalDateTime.now(clock);
         int rows = incidentMapper.cancel(id, me.userId(), request.version(), now);
         if (rows == 0) {
-            throw conflict(id, from, request.version());
+            throw conflict(id, from, IncidentStatus.CANCELLED, request.version());
         }
         appendLog(id, from, IncidentStatus.CANCELLED, me.userId(), reason, now);
         return summaryOf(id);
@@ -288,7 +288,7 @@ public class IncidentCommandService {
         LocalDateTime now = LocalDateTime.now(clock);
         int rows = incidentMapper.close(id, request.version(), now);
         if (rows == 0) {
-            throw conflict(id, from, request.version());
+            throw conflict(id, from, IncidentStatus.CLOSED, request.version());
         }
         appendLog(id, from, IncidentStatus.CLOSED, me.userId(), trimToNull(request.remark()), now);
         return summaryOf(id);
@@ -329,12 +329,23 @@ public class IncidentCommandService {
      * 读到的仍是本事务开始时的快照，会把“状态已流转”误判成“版本过期”，
      * 从而返回错误的 40903 而不是 40901（QA-15 / QA-17 都检查这一点）。
      */
-    private BusinessException conflict(long id, IncidentStatus expectedFrom, int expectedVersion) {
+    private BusinessException conflict(long id, IncidentStatus expectedFrom, IncidentStatus target,
+                                       int expectedVersion) {
         Incident latest = incidentMapper.selectForUpdate(id);
         if (latest == null) {
             return BusinessException.of(ErrorCode.RESOURCE_NOT_FOUND, "工单不存在");
         }
         IncidentStatus current = IncidentAccessGuard.statusOf(latest);
+
+        // 第一优先：本次流转的目标状态已经达成，说明同一操作被他人抢先完成。
+        // 典型场景是两名评估师基于同一版本并发认领，失利方按验收 QA-17 必须拿到 40903，
+        // 而不能因为“状态已不是 PENDING_TRIAGE”被判成 40901。
+        if (target != expectedFrom && current == target) {
+            String message = target == IncidentStatus.TRIAGED
+                    ? "该工单已被其他评估师认领，请刷新待分诊列表"
+                    : "该工单已由其他操作者流转至 " + current + "，请刷新后重试";
+            return BusinessException.of(ErrorCode.VERSION_CONFLICT, message);
+        }
         if (current != expectedFrom) {
             return BusinessException.of(ErrorCode.STATUS_CONFLICT,
                     "工单已由 " + expectedFrom + " 流转至 " + current + "，请刷新后重试");
