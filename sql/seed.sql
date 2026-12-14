@@ -14,6 +14,8 @@
 --       注意：“覆盖为基线值”意味着重跑会把演示库里改过的口令、角色、
 --       资产状态与分级阈值恢复成初始状态——这正是 seed 的预期语义，
 --       但联调中请勿在有价值的临时数据上随手重跑。
+--       例外：第 4 节样例工单的子表（评估/处置/状态日志）没有业务唯一键，
+--       改为按工单号先精确删除再整体重建，结论同样是可重复执行。
 -- 语法：ON DUPLICATE KEY UPDATE 统一使用 VALUES(col) 函数引用待插入值。
 --       统一基线库 MySQL 8.4.13 仍支持该写法（自 8.0.20 起标记 deprecated，执行时会输出
 --       告警，不影响结果），同时向后兼容 8.0.x；未采用 8.0.19+ 的 AS new 行别名，
@@ -80,12 +82,304 @@ ON DUPLICATE KEY UPDATE
     ai_prompt_hint    = VALUES(ai_prompt_hint),
     updated_at        = UTC_TIMESTAMP(6);
 
--- ---------------------------------------------------------------------
--- 4. 样例工单（由成员 B / C 追加）
---    seed.sql 中的工单必须满足：外键自洽、时间先后自洽、
---    且覆盖 PENDING_TRIAGE / TRIAGED / IN_PROGRESS / PENDING_VERIFY /
---    RESOLVED / CLOSED / REJECTED / CANCELLED 各分支。
---    统计报表复算样本（E1-E5）需落在 2026-01-01T01:00:00Z ~ 02:00:00Z 窗口内。
---    追加本段时请沿用上面的幂等写法：以 incident_no 为冲突键，
---    附 ON DUPLICATE KEY UPDATE，保证整份脚本可重复执行。
--- ---------------------------------------------------------------------
+-- =====================================================================
+-- 4. 样例工单：验收清单 §4「统计样例与可复算结果」的固定样本（成员 B 维护）
+--
+-- 这一节不是"随便造点数据"，而是与《验收清单》§4 表格逐格对应的可复算夹具：
+--
+--   样本  资产    状态            最终等级/快照  影响分  恢复耗时   评估耗时(毫秒)
+--   E1    AST-001 CLOSED          P1 / P1        70      600 s      120、180
+--   E2    AST-001 RESOLVED        P2 / P1        75      1200 s     300
+--   E3    AST-002 PENDING_TRIAGE  null / null     —       —          400
+--   E4    AST-002 REJECTED        null / null     —       —          500
+--   E5    AST-001 CANCELLED       null / null     —       —          600
+--
+--   统计窗口 [2026-01-01T01:00:00Z, 02:00:00Z)：
+--     · E1 的 created_at 恰好等于左边界 01:00:00，用于验证区间"含左"；
+--     · X1 的 created_at 恰好等于右边界 02:00:00，用于验证区间"不含右"
+--       （它挂在已停用的 AST-003 上，同时充当设计方案所述"存量工单随资产停用仍可流转"的场景）。
+--
+--   由此可复算出：
+--     QA-24 severity-summary  → P1+CLOSED(1, 70.00)、P2+RESOLVED(1, 75.00)
+--     QA-25 high-risk-assets  → AST-001: 2 单 / 2 单已解决 / 900.00 秒
+--                               AST-002: 1 单 / 0 单已解决 / null
+--     QA-26 ai-adoption-rate  → triagedCount=2、matchedCount=1（仅 E1 一致）
+--                               assessmentCount=6、avgLatencyMs=350.00
+--
+-- 幂等策略：子表（评估/处置/状态日志）没有业务唯一键，登记不出可用于
+--   ON DUPLICATE KEY UPDATE 的冲突键，因此先按 incident_no 精确删除这 6 张
+--   样本工单及其子表记录，再整体重建。删除范围被限定在下列 6 个工单号内，
+--   不会影响联调过程中新建的工单。
+--
+-- 已知口径差异（请团队确认，不要默默改）：
+--   E3/E4/E5 的 ai_severity 与 impact_score 保持 NULL，是为了与验收清单表格逐格一致；
+--   而 INC-01 要求"经接口上报时把首次评估的建议等级与影响分同步到主表"。
+--   二者并不冲突：这 3 张是手工构造的历史存量样本，不代表上报接口的行为。
+--   若希望样本也满足 INC-01，把这两列改成各自首次评估的 (P3,30)/(P2,45)/(P1,70) 即可，
+--   上述三个报表的期望值不变（它们只依赖 final_severity、resolved_at 与评估记录条数）。
+--
+-- 未覆盖的三个分支（TRIAGED / IN_PROGRESS / PENDING_VERIFY）刻意不放进 seed：
+--   它们都要求 final_severity 非空，一旦入样就会把 QA-26 的 triagedCount 从 2 顶到 5，
+--   并改变 QA-25 的资产故障数排名。这些分支请由联调过程或 QA-14 现场流转产生。
+-- =====================================================================
+
+-- 4.1 解析演示账号与资产主键（避免硬编码自增 ID）
+SET @r1 = (SELECT id FROM sys_user WHERE username = 'r1');
+SET @r2 = (SELECT id FROM sys_user WHERE username = 'r2');
+SET @a1 = (SELECT id FROM sys_user WHERE username = 'a1');
+SET @a2 = (SELECT id FROM sys_user WHERE username = 'a2');
+SET @m1 = (SELECT id FROM sys_user WHERE username = 'm1');
+SET @ast1 = (SELECT id FROM biz_asset WHERE asset_code = 'AST-001');  -- 资产 A
+SET @ast2 = (SELECT id FROM biz_asset WHERE asset_code = 'AST-002');  -- 资产 B
+SET @ast3 = (SELECT id FROM biz_asset WHERE asset_code = 'AST-003');  -- 已停用，承载 X1
+
+-- 4.2 清理旧样本（先删子表，避免外键约束报错；范围仅限这 6 个工单号）
+DELETE FROM biz_incident_action
+WHERE incident_id IN (SELECT id FROM biz_incident WHERE incident_no IN
+      ('INC20260101-E1A1A', 'INC20260101-E2A2A', 'INC20260101-E3B3B',
+       'INC20260101-E4B4B', 'INC20260101-E5A5A', 'INC20260101-X9999'));
+
+DELETE FROM biz_ai_assessment
+WHERE incident_id IN (SELECT id FROM biz_incident WHERE incident_no IN
+      ('INC20260101-E1A1A', 'INC20260101-E2A2A', 'INC20260101-E3B3B',
+       'INC20260101-E4B4B', 'INC20260101-E5A5A', 'INC20260101-X9999'));
+
+DELETE FROM biz_incident_status_log
+WHERE incident_id IN (SELECT id FROM biz_incident WHERE incident_no IN
+      ('INC20260101-E1A1A', 'INC20260101-E2A2A', 'INC20260101-E3B3B',
+       'INC20260101-E4B4B', 'INC20260101-E5A5A', 'INC20260101-X9999'));
+
+DELETE FROM biz_incident
+WHERE incident_no IN ('INC20260101-E1A1A', 'INC20260101-E2A2A', 'INC20260101-E3B3B',
+                      'INC20260101-E4B4B', 'INC20260101-E5A5A', 'INC20260101-X9999');
+
+-- 4.3 工单主记录
+--     version 与状态严格对应：建单 0，每次成功流转 +1。
+--     E1 走完 5 次流转（认领/开始/提请/验证/归档）→ version 5；
+--     E2 停在 RESOLVED，4 次流转 → version 4；
+--     E4/E5 各 1 次流转 → version 1；E3/X1 未流转 → version 0。
+--     dedup_key 为固定样本的合成摘要（历史存量数据不是由运行期公式生成的；
+--     运行期公式见 DedupKeyFactory，与本节无关）。
+INSERT INTO biz_incident
+    (incident_no, title, description, asset_id, reporter_id, assignee_id,
+     ai_severity, impact_score, final_severity, reference_assessment_id, triage_reason,
+     status, dedup_key, version, occurred_at, created_at, resolved_at, updated_at)
+VALUES
+    ('INC20260101-E1A1A', '统一认证平台登录全部失败',
+     '全校师生访问统一认证平台时页面返回 502，所有业务系统均无法登录。',
+     @ast1, @r1, @a1, 'P1', 70, 'P1', NULL, NULL,
+     'CLOSED', SHA2('seed:E1', 256), 5,
+     '2026-01-01 01:00:00.000000', '2026-01-01 01:00:00.000000',
+     '2026-01-01 01:10:00.000000', '2026-01-01 01:20:00.000000'),
+
+    ('INC20260101-E2A2A', '教务系统选课页面无法打开',
+     '选课高峰时段教务系统选课页白屏，学生无法提交选课申请。',
+     @ast1, @r2, @a2, 'P1', 75, 'P2', NULL,
+     '建议 P1，但影响面仅限选课高峰期且已有备用选课入口，降为 P2',
+     'RESOLVED', SHA2('seed:E2', 256), 4,
+     '2026-01-01 01:05:00.000000', '2026-01-01 01:06:00.000000',
+     '2026-01-01 01:25:00.000000', '2026-01-01 01:25:00.000000'),
+
+    ('INC20260101-E3B3B', '教务系统成绩查询超时',
+     '教务系统成绩查询接口响应超过 30 秒后超时，暂未影响其他功能。',
+     @ast2, @r1, NULL, NULL, NULL, NULL, NULL, NULL,
+     'PENDING_TRIAGE', SHA2('seed:E3', 256), 0,
+     '2026-01-01 01:14:00.000000', '2026-01-01 01:15:00.000000',
+     NULL, '2026-01-01 01:15:00.000000'),
+
+    ('INC20260101-E4B4B', '财务报销系统附件上传失败（误报）',
+     '报销单附件上传提示失败，经核查为浏览器缓存导致，非系统故障。',
+     @ast2, @r2, NULL, NULL, NULL, NULL, NULL, NULL,
+     'REJECTED', SHA2('seed:E4', 256), 1,
+     '2026-01-01 01:29:00.000000', '2026-01-01 01:30:00.000000',
+     NULL, '2026-01-01 01:35:00.000000'),
+
+    ('INC20260101-E5A5A', '统一认证短信验证码收不到',
+     '部分用户反馈二次认证短信验证码延迟到达，等待后自行恢复。',
+     @ast1, @r1, NULL, NULL, NULL, NULL, NULL, NULL,
+     'CANCELLED', SHA2('seed:E5', 256), 1,
+     '2026-01-01 01:39:00.000000', '2026-01-01 01:40:00.000000',
+     NULL, '2026-01-01 01:45:00.000000'),
+
+    ('INC20260101-X9999', '财务报销系统首页加载缓慢（窗口右边界干扰样本）',
+     '该工单创建时间恰好等于统计窗口右边界 02:00:00Z，用于验证区间不含右边界，不应被计入窗口报表。',
+     @ast3, @r1, NULL, NULL, NULL, NULL, NULL, NULL,
+     'PENDING_TRIAGE', SHA2('seed:X1', 256), 0,
+     '2026-01-01 01:59:00.000000', '2026-01-01 02:00:00.000000', NULL,
+     '2026-01-01 02:00:00.000000');
+
+-- 4.4 评估记录：窗口内 6 条（120/180/300/400/500/600 毫秒，均值 350.00）
+--     E1 有两条，按 (created_at, id) 升序的第一条（120 毫秒）即该工单首次评估，也是定级引用的那一条。
+INSERT INTO biz_ai_assessment
+    (incident_id, engine_type, model_name, suggested_severity, impact_score,
+     affected_scope, root_cause_guess, mitigation_steps, is_adopted, latency_ms, created_at)
+SELECT i.id, 'RULE_FALLBACK', NULL, 'P1', 70,
+       '全校统一认证入口不可用', '认证服务节点异常重启', '重启认证节点并观察连接数', 1, 120,
+       '2026-01-01 01:00:05.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E1A1A';
+
+INSERT INTO biz_ai_assessment
+    (incident_id, engine_type, model_name, suggested_severity, impact_score,
+     affected_scope, root_cause_guess, mitigation_steps, is_adopted, latency_ms, created_at)
+SELECT i.id, 'RULE_FALLBACK', NULL, 'P1', 70,
+       '全校统一认证入口不可用', '认证服务节点异常重启', '复评确认影响面未扩大', 0, 180,
+       '2026-01-01 01:01:30.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E1A1A';
+
+INSERT INTO biz_ai_assessment
+    (incident_id, engine_type, model_name, suggested_severity, impact_score,
+     affected_scope, root_cause_guess, mitigation_steps, is_adopted, latency_ms, created_at)
+SELECT i.id, 'RULE_FALLBACK', NULL, 'P1', 75,
+       '选课高峰期部分学生无法进入选课页', '选课服务连接池耗尽', '扩容连接池并回归验证', 0, 300,
+       '2026-01-01 01:06:30.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E2A2A';
+
+INSERT INTO biz_ai_assessment
+    (incident_id, engine_type, model_name, suggested_severity, impact_score,
+     affected_scope, root_cause_guess, mitigation_steps, is_adopted, latency_ms, created_at)
+SELECT i.id, 'RULE_FALLBACK', NULL, 'P3', 30,
+       '成绩查询单项接口超时', '待确认', '待确认', 0, 400,
+       '2026-01-01 01:15:30.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E3B3B';
+
+INSERT INTO biz_ai_assessment
+    (incident_id, engine_type, model_name, suggested_severity, impact_score,
+     affected_scope, root_cause_guess, mitigation_steps, is_adopted, latency_ms, created_at)
+SELECT i.id, 'RULE_FALLBACK', NULL, 'P2', 45,
+       '报销单附件上传', '浏览器缓存导致误报', '引导用户清理缓存后重试', 0, 500,
+       '2026-01-01 01:30:30.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E4B4B';
+
+INSERT INTO biz_ai_assessment
+    (incident_id, engine_type, model_name, suggested_severity, impact_score,
+     affected_scope, root_cause_guess, mitigation_steps, is_adopted, latency_ms, created_at)
+SELECT i.id, 'RULE_FALLBACK', NULL, 'P1', 70,
+       '部分用户二次认证短信延迟', '短信通道拥塞', '切换备用短信通道', 0, 600,
+       '2026-01-01 01:40:30.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E5A5A';
+
+-- 窗口右边界干扰样本的评估记录（02:00:10Z，位于窗口外，不应被统计）
+INSERT INTO biz_ai_assessment
+    (incident_id, engine_type, model_name, suggested_severity, impact_score,
+     affected_scope, root_cause_guess, mitigation_steps, is_adopted, latency_ms, created_at)
+SELECT i.id, 'RULE_FALLBACK', NULL, 'P3', 20,
+       '财务报销系统首页', '待确认', '待确认', 0, 250,
+       '2026-01-01 02:00:10.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-X9999';
+
+-- 4.5 回填定级快照：E1、E2 的 reference_assessment_id 指向各自首次评估
+UPDATE biz_incident i
+SET i.reference_assessment_id = (SELECT a.id FROM biz_ai_assessment a
+                                 WHERE a.incident_id = i.id
+                                 ORDER BY a.created_at ASC, a.id ASC LIMIT 1)
+WHERE i.incident_no IN ('INC20260101-E1A1A', 'INC20260101-E2A2A');
+
+-- 4.6 处置记录：提请验证时同事务写入的 REPAIR 记录
+INSERT INTO biz_incident_action
+    (incident_id, operator_id, action_type, action_detail, cost_minutes,
+     verify_method, expected_result, created_at)
+SELECT i.id, @a1, 'REPAIR',
+       '重启认证服务节点 auth-node-2，连接数恢复至正常水位。', 3,
+       '使用 r1 账号在统一认证平台登录并访问三个业务系统',
+       '三个业务系统均能正常登录，响应时间小于 2 秒',
+       '2026-01-01 01:06:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E1A1A';
+
+INSERT INTO biz_incident_action
+    (incident_id, operator_id, action_type, action_detail, cost_minutes,
+     verify_method, expected_result, created_at)
+SELECT i.id, @a2, 'REPAIR',
+       '选课服务连接池上限由 50 调整为 200，并开启慢查询日志。', 5,
+       '选课高峰时段连续提交 100 次选课请求',
+       '请求成功率 100%，P99 响应时间小于 1 秒',
+       '2026-01-01 01:12:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E2A2A';
+
+-- 4.7 状态变更日志：主线 6 条（E1）、RESOLVED 5 条（E2）、驳回/撤回各 2 条、待分诊各 1 条
+INSERT INTO biz_incident_status_log
+    (incident_id, from_status, to_status, operator_id, remark, created_at)
+SELECT i.id, NULL, 'PENDING_TRIAGE', @r1, NULL, '2026-01-01 01:00:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E1A1A'
+UNION ALL
+SELECT i.id, 'PENDING_TRIAGE', 'TRIAGED', @a1, '按首次评估定级 P1', '2026-01-01 01:02:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E1A1A'
+UNION ALL
+SELECT i.id, 'TRIAGED', 'IN_PROGRESS', @a1, '开始排查认证服务', '2026-01-01 01:03:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E1A1A'
+UNION ALL
+SELECT i.id, 'IN_PROGRESS', 'PENDING_VERIFY', @a1, '已重启节点，提请复测', '2026-01-01 01:06:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E1A1A'
+UNION ALL
+SELECT i.id, 'PENDING_VERIFY', 'RESOLVED', @r1, '复测通过，登录恢复正常', '2026-01-01 01:10:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E1A1A'
+UNION ALL
+SELECT i.id, 'RESOLVED', 'CLOSED', @m1, '复盘归档，纳入月度稳定性报告', '2026-01-01 01:20:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E1A1A'
+UNION ALL
+SELECT i.id, NULL, 'PENDING_TRIAGE', @r2, NULL, '2026-01-01 01:06:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E2A2A'
+UNION ALL
+SELECT i.id, 'PENDING_TRIAGE', 'TRIAGED', @a2,
+       '建议 P1，但影响面仅限选课高峰期且已有备用入口，降为 P2', '2026-01-01 01:08:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E2A2A'
+UNION ALL
+SELECT i.id, 'TRIAGED', 'IN_PROGRESS', @a2, '排查选课服务连接池', '2026-01-01 01:09:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E2A2A'
+UNION ALL
+SELECT i.id, 'IN_PROGRESS', 'PENDING_VERIFY', @a2, '扩容完成，提请复测', '2026-01-01 01:12:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E2A2A'
+UNION ALL
+SELECT i.id, 'PENDING_VERIFY', 'RESOLVED', @r2, '复测通过，选课提交正常', '2026-01-01 01:25:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E2A2A'
+UNION ALL
+SELECT i.id, NULL, 'PENDING_TRIAGE', @r1, NULL, '2026-01-01 01:15:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E3B3B'
+UNION ALL
+SELECT i.id, NULL, 'PENDING_TRIAGE', @r2, NULL, '2026-01-01 01:30:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E4B4B'
+UNION ALL
+SELECT i.id, 'PENDING_TRIAGE', 'REJECTED', @a1, '经核查为浏览器缓存导致的误报，非系统故障',
+       '2026-01-01 01:35:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E4B4B'
+UNION ALL
+SELECT i.id, NULL, 'PENDING_TRIAGE', @r1, NULL, '2026-01-01 01:40:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E5A5A'
+UNION ALL
+SELECT i.id, 'PENDING_TRIAGE', 'CANCELLED', @r1, '短信通道已自行恢复，撤回报单',
+       '2026-01-01 01:45:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E5A5A'
+UNION ALL
+SELECT i.id, NULL, 'PENDING_TRIAGE', @r1, NULL, '2026-01-01 02:00:00.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-X9999';
+
+-- 4.8 自检：执行完本节后应输出下列结果，可直接与验收清单 §4 对照
+--     查询一（高风险资产口径，按故障数降序）：
+--       AST-001 → 2 单 / 2 单已解决 / 900.00 秒
+--       AST-002 → 1 单 / 0 单已解决 / null
+--       AST-003 → 1 单 / 0 单已解决 / null   ← 右边界干扰样本 X1，排在第三位
+--     查询二：窗口内评估记录 6 条、平均耗时 350.00 毫秒（X1 的 250 毫秒被排除）
+--     查询三：窗口内已定级 2 单、其中 1 单与快照一致
+SELECT a.asset_code,
+       COUNT(*)                                                            AS incident_count,
+       SUM(CASE WHEN i.status IN ('RESOLVED', 'CLOSED') THEN 1 ELSE 0 END)  AS resolved_samples,
+       ROUND(AVG(CASE WHEN i.status IN ('RESOLVED', 'CLOSED')
+                      THEN TIMESTAMPDIFF(SECOND, i.occurred_at, i.resolved_at) END), 2) AS avg_recovery_seconds
+FROM biz_incident i
+         JOIN biz_asset a ON a.id = i.asset_id
+WHERE i.status NOT IN ('REJECTED', 'CANCELLED')
+GROUP BY a.asset_code, a.id
+ORDER BY incident_count DESC, a.id ASC;
+
+SELECT COUNT(*) AS assessment_count,
+       ROUND(AVG(latency_ms), 2) AS avg_latency_ms
+FROM biz_ai_assessment a
+         JOIN biz_incident i ON i.id = a.incident_id
+WHERE i.created_at >= '2026-01-01 01:00:00.000000'
+  AND i.created_at <  '2026-01-01 02:00:00.000000';
+
+SELECT COUNT(*) AS triaged_count,
+       SUM(CASE WHEN i.final_severity = i.ai_severity THEN 1 ELSE 0 END) AS matched_count
+FROM biz_incident i
+WHERE i.created_at >= '2026-01-01 01:00:00.000000'
+  AND i.created_at <  '2026-01-01 02:00:00.000000'
+  AND i.final_severity IS NOT NULL;
