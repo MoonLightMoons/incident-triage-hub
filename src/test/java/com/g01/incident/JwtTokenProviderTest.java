@@ -50,8 +50,11 @@ class JwtTokenProviderTest {
         JwtTokenProvider provider = newProvider(DEV_SECRET, 8);
         String token = provider.createToken(1L, "m1", UserRole.ADMIN, 0);
 
-        char last = token.charAt(token.length() - 1);
-        String tampered = token.substring(0, token.length() - 1) + (last == 'A' ? 'B' : 'A');
+        // Base64URL 末字符可能包含填充位，直接改变测试签名字节以保证样本不同。
+        int start = token.lastIndexOf('.') + 1;
+        byte[] signature = Base64.getUrlDecoder().decode(token.substring(start));
+        signature[0] ^= 1;
+        String tampered = token.substring(0, start) + Base64.getUrlEncoder().withoutPadding().encodeToString(signature);
 
         assertThatThrownBy(() -> provider.parse(tampered)).isInstanceOf(JwtException.class);
     }
