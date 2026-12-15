@@ -20,7 +20,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
  *
  * <p>校验顺序（不可调整，验收 QA-15 依赖）：
  * 1) 令牌签名与有效期；2) 服务端账号状态实时复核（启用状态、最新角色、token_version）；
- * 3) 写入线程级身份上下文；4) {@link RequireRole} 角色准入。
+ * 3) 角色准入，成功后写入身份上下文。
  *
  * <p>afterCompletion 无论成功或异常都必须清理线程上下文，避免线程复用导致身份串用。
  */
@@ -66,12 +66,12 @@ public class AuthInterceptor implements HandlerInterceptor {
             throw new BusinessException(ErrorCode.AUTH_FAILED, "访问令牌无效");
         }
 
-        UserRole role = resolveRole(userId, JwtTokenProvider.tokenVersionClaim(claims),
-                JwtTokenProvider.roleClaim(claims));
-        String username = JwtTokenProvider.usernameClaim(claims);
-
-        UserContext.set(new UserContext.LoginUser(userId, username, role));
-        enforceRole(handlerMethod, role);
+        AuthState state = authStateProvider.load(userId);
+        if (state == null || !state.active() || state.tokenVersion() != JwtTokenProvider.tokenVersionClaim(claims)) {
+            throw new BusinessException(ErrorCode.AUTH_FAILED);
+        }
+        enforceRole(handlerMethod, state.role());
+        UserContext.set(new UserContext.LoginUser(userId, state.username(), state.role()));
         return true;
     }
 
@@ -79,32 +79,6 @@ public class AuthInterceptor implements HandlerInterceptor {
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response,
                                 Object handler, Exception ex) {
         UserContext.clear();
-    }
-
-    private UserRole resolveRole(Long userId, int tokenVersion, String roleSnapshot) {
-        AuthState state = authStateProvider.load(userId);
-        if (state == null) {
-            // 阶段一尚未接入 sys_user 实时校验，退化为信任令牌快照；阶段二由 SysUserAuthStateProvider 接管
-            return parseRole(roleSnapshot);
-        }
-        if (!state.active()) {
-            throw new BusinessException(ErrorCode.AUTH_FAILED, "账号已停用，请重新登录");
-        }
-        if (state.tokenVersion() != tokenVersion) {
-            throw new BusinessException(ErrorCode.AUTH_FAILED, "登录状态已失效，请重新登录");
-        }
-        return state.role();
-    }
-
-    private UserRole parseRole(String roleSnapshot) {
-        if (roleSnapshot == null) {
-            throw new BusinessException(ErrorCode.AUTH_FAILED, "访问令牌缺少角色信息");
-        }
-        try {
-            return UserRole.valueOf(roleSnapshot);
-        } catch (IllegalArgumentException ex) {
-            throw new BusinessException(ErrorCode.AUTH_FAILED, "访问令牌角色信息非法");
-        }
     }
 
     private void enforceRole(HandlerMethod handlerMethod, UserRole currentRole) {

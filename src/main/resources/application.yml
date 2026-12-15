@@ -25,6 +25,10 @@ spring:
     deserialization:
       # 严格拒绝未在契约中声明的多余 JSON 字段（验收 QA-02 依赖此配置）
       fail-on-unknown-properties: true
+      fail-on-numbers-for-enums: true
+      accept-float-as-int: false
+    mapper:
+      allow-coercion-of-scalars: false
     serialization:
       write-dates-as-timestamps: false
 
@@ -35,7 +39,7 @@ mybatis-plus:
     banner: false
     db-config:
       id-type: auto
-      # 说明：此处仅为将来引入 del_flag 时预留取值。当前 7 张表均无 del_flag 列，
+      # 说明：此处仅为将来引入 del_flag 时预留取值。当前 8 张表均无 del_flag 列，
       # 且未配置 logic-delete-field，因此 MyBatis-Plus 逻辑删除不会生效。
       # 删除类业务一律使用 status = 0 的停用语义（受外键约束，禁止物理删除）。
       logic-delete-value: 1

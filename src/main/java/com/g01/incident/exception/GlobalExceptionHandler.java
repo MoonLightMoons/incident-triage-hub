@@ -106,7 +106,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Result<Object>> handleUnexpected(Exception ex) {
         log.error("unexpected error: requestId={}, type={}",
-                RequestContext.currentRequestId(), ex.getClass().getName(), ex);
+                RequestContext.currentRequestId(), ex.getClass().getName());
         return ResponseEntity.status(ErrorCode.SYSTEM_ERROR.httpStatus())
                 .body(Result.fail(ErrorCode.SYSTEM_ERROR, "系统内部错误，请记录 requestId 后联系运维排查"));
     }

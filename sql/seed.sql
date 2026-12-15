@@ -81,11 +81,72 @@ ON DUPLICATE KEY UPDATE
     updated_at        = UTC_TIMESTAMP(6);
 
 -- ---------------------------------------------------------------------
--- 4. 样例工单（由成员 B / C 追加）
---    seed.sql 中的工单必须满足：外键自洽、时间先后自洽、
---    且覆盖 PENDING_TRIAGE / TRIAGED / IN_PROGRESS / PENDING_VERIFY /
---    RESOLVED / CLOSED / REJECTED / CANCELLED 各分支。
---    统计报表复算样本（E1-E5）需落在 2026-01-01T01:00:00Z ~ 02:00:00Z 窗口内。
---    追加本段时请沿用上面的幂等写法：以 incident_no 为冲突键，
---    附 ON DUPLICATE KEY UPDATE，保证整份脚本可重复执行。
--- ---------------------------------------------------------------------
+-- 4. 仅补入缺失的演示单。E01–E06 为报表窗口，E07 位于右端点。
+START TRANSACTION;
+DROP TEMPORARY TABLE IF EXISTS demo_cases;
+CREATE TEMPORARY TABLE demo_cases (
+    n INT PRIMARY KEY, asset_code VARCHAR(32), created DATETIME, state VARCHAR(20),
+    suggestion VARCHAR(4), score INT, severity VARCHAR(4), latency INT, step_no INT
+) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+INSERT INTO demo_cases VALUES
+(1,'AST-001','2026-01-01 01:00:00','CLOSED','P1',70,'P1',120,5),
+(2,'AST-001','2026-01-01 01:05:00','RESOLVED','P1',75,'P2',300,4),
+(3,'AST-002','2026-01-01 01:10:00','PENDING_TRIAGE','P3',30,NULL,400,0),
+(4,'AST-002','2026-01-01 01:15:00','REJECTED','P2',55,NULL,500,1),
+(5,'AST-001','2026-01-01 01:20:00','CANCELLED','P3',20,NULL,600,1),
+(6,'AST-002','2026-01-01 01:25:00','IN_PROGRESS','P2',50,'P2',700,2),
+(7,'AST-001','2026-01-01 02:00:00','PENDING_TRIAGE','P0',90,NULL,100,0),
+(8,'AST-002','2026-01-02 03:00:00','TRIAGED','P0',95,'P0',110,1),
+(9,'AST-001','2026-01-02 04:00:00','PENDING_VERIFY','P3',35,'P3',130,3),
+(10,'AST-002','2026-01-02 05:00:00','PENDING_TRIAGE','P1',80,NULL,160,0),
+(11,'AST-001','2026-01-02 06:00:00','IN_PROGRESS','P1',70,'P1',140,2),
+(12,'AST-002','2026-01-02 07:00:00','PENDING_VERIFY','P2',45,'P2',150,3);
+
+DELETE d FROM demo_cases d JOIN biz_incident i ON i.incident_no=CONCAT('INC-DEMO-E',LPAD(d.n,2,'0'));
+SET @admin_id = (SELECT id FROM sys_user WHERE username='m1');
+SET @analyst_id = (SELECT id FROM sys_user WHERE username='a1');
+INSERT INTO biz_incident (incident_no,title,description,asset_id,reporter_id,assignee_id,
+    ai_severity,impact_score,final_severity,triage_reason,status,dedup_key,version,
+    occurred_at,created_at,resolved_at,updated_at)
+SELECT CONCAT('INC-DEMO-E',LPAD(n,2,'0')), CONCAT(a.asset_name,'访问异常 #',n),
+    '演示数据：用户间歇性无法打开页面，请核实影响范围。',a.id,r.id,
+    IF(severity IS NULL,NULL,analyst.id),suggestion,score,severity,
+    IF(severity<>suggestion,'复核后确认仅影响部分用户',NULL),state,SHA2(CONCAT('demo-',n),256),step_no,
+    created,created,IF(n IN (1,2),TIMESTAMPADD(SECOND,n*600,created),NULL),
+    TIMESTAMPADD(SECOND,CASE n WHEN 1 THEN 660 WHEN 2 THEN 1200 ELSE step_no*60 END,created)
+FROM demo_cases d JOIN biz_asset a ON a.asset_code=d.asset_code
+JOIN sys_user r ON r.username=IF(MOD(n,2)=1,'r1','r2')
+JOIN sys_user analyst ON analyst.username=IF(MOD(n,2)=1,'a1','a2');
+
+INSERT INTO biz_ai_assessment (incident_id,engine_type,suggested_severity,impact_score,
+    affected_scope,root_cause_guess,mitigation_steps,is_adopted,latency_ms,created_at)
+SELECT i.id,'RULE_FALLBACK',suggestion,score,'待确认','待确认','核实服务状态',
+    IF(severity=suggestion,1,0),latency,created
+FROM demo_cases d JOIN biz_incident i ON i.incident_no=CONCAT('INC-DEMO-E',LPAD(n,2,'0'));
+
+UPDATE biz_incident i JOIN demo_cases d ON i.incident_no=CONCAT('INC-DEMO-E',LPAD(n,2,'0'))
+JOIN biz_ai_assessment a ON a.incident_id=i.id
+SET i.reference_assessment_id=a.id WHERE severity IS NOT NULL;
+
+INSERT INTO biz_ai_assessment (incident_id,engine_type,suggested_severity,impact_score,is_adopted,latency_ms,created_at)
+SELECT i.id,'RULE_FALLBACK','P2',55,0,180,created+INTERVAL 150 SECOND
+FROM demo_cases d JOIN biz_incident i ON i.incident_no='INC-DEMO-E01' WHERE n=1;
+
+INSERT INTO biz_incident_status_log (incident_id,from_status,to_status,operator_id,remark,created_at)
+SELECT i.id,ELT(s,'PENDING_TRIAGE','TRIAGED','IN_PROGRESS','PENDING_VERIFY','RESOLVED'),
+    IF(s=step_no,state,ELT(s+1,'PENDING_TRIAGE','TRIAGED','IN_PROGRESS','PENDING_VERIFY','RESOLVED')),
+    CASE WHEN s IN (0,4) OR state='CANCELLED' THEN reporter_id WHEN s=5 THEN @admin_id
+         ELSE COALESCE(assignee_id,@analyst_id) END,
+    CASE WHEN s=1 AND state='REJECTED' THEN '重复报障' WHEN s=1 AND state='CANCELLED' THEN '用户撤回'
+         WHEN s=1 THEN triage_reason WHEN s=4 THEN '复测通过' WHEN s=5 THEN '已复核' END,
+    CASE WHEN s=4 THEN resolved_at WHEN s=5 THEN i.updated_at ELSE TIMESTAMPADD(MINUTE,s,created) END
+FROM demo_cases d JOIN biz_incident i ON i.incident_no=CONCAT('INC-DEMO-E',LPAD(n,2,'0'))
+JOIN (SELECT 0 s UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5) steps
+ON s<=step_no ORDER BY n,s;
+
+INSERT INTO biz_incident_action (incident_id,operator_id,action_type,action_detail,verify_method,expected_result,created_at)
+SELECT i.id,assignee_id,'REPAIR','恢复服务并检查监控','重新访问业务首页','页面正常显示',created+INTERVAL 3 MINUTE
+FROM demo_cases d JOIN biz_incident i ON i.incident_no=CONCAT('INC-DEMO-E',LPAD(n,2,'0'))
+WHERE step_no>=3;
+DROP TEMPORARY TABLE demo_cases;
+COMMIT;
