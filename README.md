@@ -1,21 +1,44 @@
 # Incident Triage Hub｜事件分级与影响评估助手
 
-面向高校信息中心与企业 IT 运维团队的事件分级与应急处置后端系统。系统围绕“上报人提单 → 评估师参考 AI 建议人工定级与处置 → 原上报人复测验证 → 管理员复盘归档”构建完整闭环；在未配置外部模型或模型服务不可用时，自动切换至本地规则引擎，确保核心工单流程稳定流转。
+面向高校信息中心与企业 IT 运维团队的 Java Web 课设（T12）。支持事件上报、AI 辅助定级、处置、验证、归档与统计；外部模型不可用时使用本地规则。
 
-**项目状态：阶段一（工程骨架与数据库基线）已交付，接口开发进行中。** 设计规范以 `docs/` 为准；可运行的 Spring Boot 工程、数据库脚本与自动化测试已提交至 `feat/stage1-foundation` 分支。当前对外可用端点仅 `GET /api/health`，其余 31 个接口按分工阶段推进。
+本分支已合入 A 的 API 01–14 和 B 的工单实现，见 [A 阶段验收记录](docs/foundation.md)及 [B 原始验收记录](docs/VERIFICATION-B.md)。技术栈为 Java 21、Spring Boot、MyBatis-Plus、MySQL、Maven，配套 Vue 3 + TypeScript 前端。规划 3 类角色、7 张业务表、1 张管理审计表、32 个接口。
 
-| 查阅场景 | 核心文档与内容概要 |
+## 文档
+
+| 文档 | 内容 |
 | --- | --- |
-| 明确业务边界、角色权限与异常处理规则 | [需求规格](docs/REQUIREMENTS.md)：系统边界、角色定义、状态流转、智能评估、统计口径与验收条件。 |
-| 制定排期、并行开发与阶段交付计划 | [实施计划](docs/IMPLEMENTATION.md)：开发顺序、三人模块分工、联调节点与阶段完成标志。 |
-| 实现数据库表结构、事务控制与模块分层 | [系统设计方案](docs/PLAN.md)：7 张核心表、乐观锁并发、SQL 检索、AI 适配与运行环境配置。 |
-| 开发、联调或调用 HTTP 接口 | [API 契约](docs/API.md)：32 个接口的方法与路径、权限要求、入参约束、响应结构及错误码。 |
-| 本地启动服务并走通完整工单流转 | [操作手册](docs/WORKFLOW.md)：环境初始化、按角色交接工单、异常恢复指引与管理员日常操作。 |
-| 执行集成测试、联调回归与答辩准备 | [验收清单](docs/ACCEPTANCE.md)：30 个验收用例、统计复算固定样本与交付检查项。 |
+| [需求](docs/requirements.md) | 功能、权限、状态机和统计规则 |
+| [后端设计](docs/backend.md) | 工程、数据库、事务、AI 与配置 |
+| [API 契约](docs/api.md) | 32 个接口、字段及错误码 |
+| [前端设计](docs/frontend.md) | 页面与交互 |
+| [实施计划](docs/plan.md) | 三人职责、开发顺序、交接与交付 |
+| [验收清单](docs/acceptance.md) | 30 个用例及 MySQL 实验 |
 
-首个开发里程碑：**从空库初始化，在不配置外部模型的情况下，走通一张工单从 `PENDING_TRIAGE` 到 `CLOSED` 的完整主线。**
+后端按 A（账号、主数据）→ B（工单）→ C（AI、统计）接力；此外 A 负责部署和报告，B 负责验收和数据库实验，C 负责全部前端。
 
----
+## 运行
+
+当前可启动后端。已有七表库仅执行 `SOURCE sql/upgrade-admin-audit.sql;`，保留原数据。**仅空库或明确可重置的演示库可执行 schema.sql，脚本会删除已有表。**
+
+1. 安装 Java 21、Maven、MySQL 8.4.13 及工程指定 Node.js/pnpm。建立独立开发库，使用 MySQL 客户端执行 `SOURCE sql/schema.sql;`、`SOURCE sql/seed.sql;`。
+2. 配置 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`JWT_SECRET`（见[配置约定](docs/backend.md#5-配置与打包)）。首次运行可不配置外部模型，在根目录运行：
+
+   ```powershell
+   $env:SPRING_PROFILES_ACTIVE = 'dev'
+   mvn clean verify
+   java -jar target/incident-triage-hub.jar
+   ```
+
+3. 确认 `GET /api/health` 为 UP。后端可通过 Knife4j 或 API 客户端独立验证。待 C 交付前端后，在另一终端运行：
+
+   ```powershell
+   cd frontend
+   pnpm install --frozen-lockfile
+   pnpm dev
+   ```
+
+4. 打开 Vite 输出的地址（拟定默认 `http://localhost:5173`），登录三类演示账号完成[工单主线](docs/requirements.md#4-工单生命周期)。发布时前端执行 `pnpm build`，后端使用 prod，按[打包约定](docs/backend.md#5-配置与打包)部署。
 
 ## 快速开始（本地开发）
 
@@ -27,7 +50,7 @@
 $env:Path += ";C:\Program Files\MySQL\MySQL Server 8.4\bin"   # 或 D:\MySQL\MySQL Server 8.4\bin
 #    未安装 Maven 时，可在 IDE 的 Maven 面板执行 clean + verify，或安装后重开终端使 PATH 生效。
 
-# 1. 建库并初始化（顺序固定：先 schema 后 seed；seed 幂等，可重复执行）
+# 1. 建库并初始化（顺序固定：先 schema 后 seed；seed 会重建指定演示工单，仅限独立演示库）
 mysql -uroot -p -e "CREATE DATABASE IF NOT EXISTS incident_triage_dev DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
 mysql -uroot -p --default-character-set=utf8mb4 incident_triage_dev -e "source sql/schema.sql"
 mysql -uroot -p --default-character-set=utf8mb4 incident_triage_dev -e "source sql/seed.sql"
@@ -121,5 +144,3 @@ mysql --version                                                  # 客户端版�
 - 部署服务器上的库（含 `192.168.2.4`）仅用于部署验证与答辩演示，不对团队开放日常开发。
 - 确需临时共享时，走 Tailscale 组网访问私网地址，并为**每名成员单独建账号**：禁止共用 `root`，禁止授予 `DROP`。
 - 连接不同实例只需覆盖 `DB_URL` 环境变量；代码与文档默认值（`127.0.0.1:3306`）无需改动。
-
-已知边界（阶段一）：认证拦截器目前仅校验 JWT 签名与有效期，**尚未回查账号状态与 `token_version`**；因此"停用账号即时生效""改密后旧令牌失效"与首个管理员引导等能力随阶段二交付，验收用例 QA-04/QA-05 在阶段一不适用。

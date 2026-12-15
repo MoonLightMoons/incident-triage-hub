@@ -7,8 +7,8 @@ logging:
   level:
     root: info
     com.g01.incident: debug
-    # 开发环境打印 SQL 与参数，生产环境禁止
-    com.g01.incident.mapper: debug
+    # 避免输出账号摘要及 SQL 绑定参数
+    com.g01.incident.mapper: info
 
 springdoc:
   api-docs:

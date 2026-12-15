@@ -86,4 +86,13 @@ class JwtTokenProviderTest {
         assertThat(provider.extractBearer("Bearer ")).isNull();
         assertThat(provider.extractBearer(null)).isNull();
     }
+
+    @Test
+    void rejectsExpiredToken() {
+        var key = io.jsonwebtoken.security.Keys.hmacShaKeyFor(Base64.getDecoder().decode(DEV_SECRET));
+        String expired = io.jsonwebtoken.Jwts.builder().subject("1")
+                .expiration(new java.util.Date(1000)).signWith(key).compact();
+        assertThatThrownBy(() -> newProvider(DEV_SECRET, 8).parse(expired))
+                .isInstanceOf(io.jsonwebtoken.ExpiredJwtException.class);
+    }
 }

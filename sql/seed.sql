@@ -99,7 +99,7 @@ ON DUPLICATE KEY UPDATE
 --     · X1 的 created_at 恰好等于右边界 02:00:00，用于验证区间"不含右"
 --       （它挂在已停用的 AST-003 上，同时充当设计方案所述"存量工单随资产停用仍可流转"的场景）。
 --
---   由此可复算出：
+--   仅按本节原始样例可复算出：
 --     QA-24 severity-summary  → P1+CLOSED(1, 70.00)、P2+RESOLVED(1, 75.00)
 --     QA-25 high-risk-assets  → AST-001: 2 单 / 2 单已解决 / 900.00 秒
 --                               AST-002: 1 单 / 0 单已解决 / null
@@ -118,11 +118,10 @@ ON DUPLICATE KEY UPDATE
 --   若希望样本也满足 INC-01，把这两列改成各自首次评估的 (P3,30)/(P2,45)/(P1,70) 即可，
 --   上述三个报表的期望值不变（它们只依赖 final_severity、resolved_at 与评估记录条数）。
 --
--- 未覆盖的三个分支（TRIAGED / IN_PROGRESS / PENDING_VERIFY）刻意不放进 seed：
---   它们都要求 final_severity 非空，一旦入样就会把 QA-26 的 triagedCount 从 2 顶到 5，
---   并改变 QA-25 的资产故障数排名。这些分支请由联调过程或 QA-14 现场流转产生。
+-- 本节保留原始样例。第 5 节补入 E6 和窗口外样例，以第 6 节为最终验收口径。
 -- =====================================================================
 
+START TRANSACTION;
 -- 4.1 解析演示账号与资产主键（避免硬编码自增 ID）
 SET @r1 = (SELECT id FROM sys_user WHERE username = 'r1');
 SET @r2 = (SELECT id FROM sys_user WHERE username = 'r2');
@@ -352,13 +351,71 @@ UNION ALL
 SELECT i.id, NULL, 'PENDING_TRIAGE', @r1, NULL, '2026-01-01 02:00:00.000000'
 FROM biz_incident i WHERE i.incident_no = 'INC20260101-X9999';
 
--- 4.8 自检：执行完本节后应输出下列结果，可直接与验收清单 §4 对照
---     查询一（高风险资产口径，按故障数降序）：
---       AST-001 → 2 单 / 2 单已解决 / 900.00 秒
---       AST-002 → 1 单 / 0 单已解决 / null
---       AST-003 → 1 单 / 0 单已解决 / null   ← 右边界干扰样本 X1，排在第三位
---     查询二：窗口内评估记录 6 条、平均耗时 350.00 毫秒（X1 的 250 毫秒被排除）
---     查询三：窗口内已定级 2 单、其中 1 单与快照一致
+COMMIT;
+
+-- 5. E6 及五张窗口外工单，保留第 4 节的右端点 X1。
+START TRANSACTION;
+DROP TEMPORARY TABLE IF EXISTS demo_cases;
+CREATE TEMPORARY TABLE demo_cases (
+    n INT PRIMARY KEY, asset_code VARCHAR(32), created DATETIME, state VARCHAR(20),
+    suggestion VARCHAR(4), score INT, severity VARCHAR(4), latency INT, step_no INT
+) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+INSERT INTO demo_cases VALUES
+(6,'AST-002','2026-01-01 01:25:00','IN_PROGRESS','P2',50,'P2',700,2),
+(8,'AST-002','2026-01-02 03:00:00','TRIAGED','P0',95,'P0',110,1),
+(9,'AST-001','2026-01-02 04:00:00','PENDING_VERIFY','P3',35,'P3',130,3),
+(10,'AST-002','2026-01-02 05:00:00','PENDING_TRIAGE','P1',80,NULL,160,0),
+(11,'AST-001','2026-01-02 06:00:00','IN_PROGRESS','P1',70,'P1',140,2),
+(12,'AST-002','2026-01-02 07:00:00','PENDING_VERIFY','P2',45,'P2',150,3);
+
+DELETE d FROM demo_cases d JOIN biz_incident i ON i.incident_no=CONCAT('INC-DEMO-E',LPAD(d.n,2,'0'));
+SET @admin_id = (SELECT id FROM sys_user WHERE username='m1');
+SET @analyst_id = (SELECT id FROM sys_user WHERE username='a1');
+INSERT INTO biz_incident (incident_no,title,description,asset_id,reporter_id,assignee_id,
+    ai_severity,impact_score,final_severity,triage_reason,status,dedup_key,version,
+    occurred_at,created_at,resolved_at,updated_at)
+SELECT CONCAT('INC-DEMO-E',LPAD(n,2,'0')), CONCAT(a.asset_name,'访问异常 #',n),
+    '演示数据：用户间歇性无法打开页面，请核实影响范围。',a.id,r.id,
+    IF(severity IS NULL,NULL,analyst.id),suggestion,score,severity,
+    IF(severity<>suggestion,'复核后确认仅影响部分用户',NULL),state,SHA2(CONCAT('demo-',n),256),step_no,
+    created,created,IF(n IN (1,2),TIMESTAMPADD(SECOND,n*600,created),NULL),
+    TIMESTAMPADD(SECOND,CASE n WHEN 1 THEN 660 WHEN 2 THEN 1200 ELSE step_no*60 END,created)
+FROM demo_cases d JOIN biz_asset a ON a.asset_code=d.asset_code
+JOIN sys_user r ON r.username=IF(MOD(n,2)=1,'r1','r2')
+JOIN sys_user analyst ON analyst.username=IF(MOD(n,2)=1,'a1','a2');
+
+INSERT INTO biz_ai_assessment (incident_id,engine_type,suggested_severity,impact_score,
+    affected_scope,root_cause_guess,mitigation_steps,is_adopted,latency_ms,created_at)
+SELECT i.id,'RULE_FALLBACK',suggestion,score,'待确认','待确认','核实服务状态',
+    IF(severity=suggestion,1,0),latency,created
+FROM demo_cases d JOIN biz_incident i ON i.incident_no=CONCAT('INC-DEMO-E',LPAD(n,2,'0'));
+
+UPDATE biz_incident i JOIN demo_cases d ON i.incident_no=CONCAT('INC-DEMO-E',LPAD(n,2,'0'))
+JOIN biz_ai_assessment a ON a.incident_id=i.id
+SET i.reference_assessment_id=a.id WHERE severity IS NOT NULL;
+
+
+INSERT INTO biz_incident_status_log (incident_id,from_status,to_status,operator_id,remark,created_at)
+SELECT i.id,ELT(s,'PENDING_TRIAGE','TRIAGED','IN_PROGRESS','PENDING_VERIFY','RESOLVED'),
+    IF(s=step_no,state,ELT(s+1,'PENDING_TRIAGE','TRIAGED','IN_PROGRESS','PENDING_VERIFY','RESOLVED')),
+    CASE WHEN s IN (0,4) OR state='CANCELLED' THEN reporter_id WHEN s=5 THEN @admin_id
+         ELSE COALESCE(assignee_id,@analyst_id) END,
+    CASE WHEN s=1 AND state='REJECTED' THEN '重复报障' WHEN s=1 AND state='CANCELLED' THEN '用户撤回'
+         WHEN s=1 THEN triage_reason WHEN s=4 THEN '复测通过' WHEN s=5 THEN '已复核' END,
+    CASE WHEN s=4 THEN resolved_at WHEN s=5 THEN i.updated_at ELSE TIMESTAMPADD(MINUTE,s,created) END
+FROM demo_cases d JOIN biz_incident i ON i.incident_no=CONCAT('INC-DEMO-E',LPAD(n,2,'0'))
+JOIN (SELECT 0 s UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5) steps
+ON s<=step_no ORDER BY n,s;
+
+INSERT INTO biz_incident_action (incident_id,operator_id,action_type,action_detail,verify_method,expected_result,created_at)
+SELECT i.id,assignee_id,'REPAIR','恢复服务并检查监控','重新访问业务首页','页面正常显示',created+INTERVAL 3 MINUTE
+FROM demo_cases d JOIN biz_incident i ON i.incident_no=CONCAT('INC-DEMO-E',LPAD(n,2,'0'))
+WHERE step_no>=3;
+DROP TEMPORARY TABLE demo_cases;
+COMMIT;
+
+-- 6. 窗口自检：A 2 单、2 恢复样本、900 秒，B 2 单、0 恢复样本。
+-- 7 条评估均值 400 毫秒，3 单已定级，其中 2 单一致。
 SELECT a.asset_code,
        COUNT(*)                                                            AS incident_count,
        SUM(CASE WHEN i.status IN ('RESOLVED', 'CLOSED') THEN 1 ELSE 0 END)  AS resolved_samples,
@@ -366,7 +423,8 @@ SELECT a.asset_code,
                       THEN TIMESTAMPDIFF(SECOND, i.occurred_at, i.resolved_at) END), 2) AS avg_recovery_seconds
 FROM biz_incident i
          JOIN biz_asset a ON a.id = i.asset_id
-WHERE i.status NOT IN ('REJECTED', 'CANCELLED')
+WHERE i.created_at >= '2026-01-01 01:00:00' AND i.created_at < '2026-01-01 02:00:00'
+  AND i.status NOT IN ('REJECTED', 'CANCELLED')
 GROUP BY a.asset_code, a.id
 ORDER BY incident_count DESC, a.id ASC;
 
