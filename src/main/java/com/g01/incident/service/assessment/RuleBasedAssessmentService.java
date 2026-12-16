@@ -1,4 +1,4 @@
-package com.g01.incident.service.temporary;
+package com.g01.incident.service.assessment;
 
 import com.g01.incident.common.ErrorCode;
 import com.g01.incident.common.PageResponse;
@@ -8,57 +8,70 @@ import com.g01.incident.model.row.AssessmentInsertRow;
 import com.g01.incident.model.row.AssetRow;
 import com.g01.incident.model.vo.AssessmentVO;
 import com.g01.incident.service.port.AssessmentPort;
-import java.time.Clock;
+import com.g01.incident.service.rule.LocalRuleEngine;
+import com.g01.incident.service.rule.SensitiveTextDetector;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
 
 /**
- * 评估端口的<b>临时</b>实现，等成员 C 交付正式实现后自动让位。
+ * {@link AssessmentPort} 的正式实现：本地规则引擎（成员 B）。
  *
- * <p>它只做两件最低限度的事，以便 B 能在没有 C 的情况下跑通工单主线：
- * <ol>
- *   <li>评分：仅用资产重要度 {@code (criticality - 1) × 10} 得到 0–100 的影响分，
- *       <b>不做</b>关键词识别；等级通过查询 {@code biz_severity_rule} 映射，
- *       因此不违反“阈值不得硬编码”的约定；</li>
- *   <li>落库：按 C 的表结构写入评估记录，{@code engine_type} 固定为 {@code RULE_FALLBACK}。</li>
- * </ol>
+ * <p>对应 ASM-02／ASM-04：正式上报时必须独立生成并落库首次评估，且主表的
+ * 初始建议等级与影响分同步自该首次评估。当前未接入外部模型，因此
+ * {@code engine_type} 恒为 {@code RULE_FALLBACK}；接入大模型后应在
+ * {@link #evaluate} 中先尝试外部调用，失败或命中敏感内容时再回落到本引擎。
  *
- * <p><b>验收注意：</b>本实现仅覆盖 RULE_FALLBACK 的骨架，无法通过 QA-22 的关键词边界用例。
- * 成员 C 接入真实规则引擎后，请删除本类与 {@link TemporaryCollaborationConfig}。
+ * <p>事务约定：{@link #record} 与 {@link #markAdopted} 由工单主线在写事务内调用，
+ * 使用默认传播行为与工单、状态日志共享同一事务；{@link #evaluate} 只在事务外调用。
  */
-class TemporaryAssessmentAdapter implements AssessmentPort {
+@Service
+public class RuleBasedAssessmentService implements AssessmentPort {
 
-    private static final Logger log = LoggerFactory.getLogger(TemporaryAssessmentAdapter.class);
-    private static final String PENDING = "待确认";
+    private static final Logger log = LoggerFactory.getLogger(RuleBasedAssessmentService.class);
+    private static final String ENGINE_RULE_FALLBACK = "RULE_FALLBACK";
+    private static final String SENSITIVE_NOTICE = "（已检测到敏感内容，强制使用本地规则评估，不外发）";
 
     private final CollaborationMapper collaborationMapper;
-    private final Clock clock;
 
-    TemporaryAssessmentAdapter(CollaborationMapper collaborationMapper, Clock clock) {
+    public RuleBasedAssessmentService(CollaborationMapper collaborationMapper) {
         this.collaborationMapper = collaborationMapper;
-        this.clock = clock;
     }
 
     @Override
     public AssessmentOutcome evaluate(long assetId, String title, String description) {
         long startedAt = System.nanoTime();
+
         AssetRow asset = collaborationMapper.selectAssetById(assetId);
         if (asset == null) {
             throw BusinessException.of(ErrorCode.PARAM_INVALID, "关联资产不存在");
         }
-        int criticality = asset.getCriticality() == null ? 1 : asset.getCriticality();
-        int impactScore = Math.max(0, Math.min(100, (criticality - 1) * 10));
+        if (asset.getStatus() != null && asset.getStatus() != 1) {
+            throw BusinessException.of(ErrorCode.PARAM_INVALID, "关联资产已停用，不能用于上报或预评估");
+        }
 
-        String severity = collaborationMapper.selectSeverityCodeByScore(impactScore);
+        int criticality = asset.getCriticality() == null ? 1 : asset.getCriticality();
+        LocalRuleEngine.Outcome outcome = LocalRuleEngine.evaluate(title, description, criticality);
+
+        String severity = collaborationMapper.selectSeverityCodeByScore(outcome.impactScore());
         if (severity == null) {
-            log.warn("分级规则未覆盖影响分 {}（biz_severity_rule 区间可能不完整），临时按 P3 处理", impactScore);
+            // 分级字典应连续覆盖 0–100；真出现断档时宁可给出兜底等级，也不让上报失败
+            log.warn("分级规则未覆盖影响分 {}，临时按 P3 处理，请检查 biz_severity_rule 区间", outcome.impactScore());
             severity = "P3";
         }
+
+        String mitigationSteps = outcome.mitigationSteps();
+        if (SensitiveTextDetector.containsSensitive(title, description)) {
+            // 当前无外部模型，检测结果只用于留痕；接入模型后此处即"禁止外发"的判定点
+            log.info("评估文本含敏感内容，已强制使用本地规则（不外发）");
+            mitigationSteps = mitigationSteps + SENSITIVE_NOTICE;
+        }
+
         int latencyMs = (int) ((System.nanoTime() - startedAt) / 1_000_000L);
-        return new AssessmentOutcome("RULE_FALLBACK", null, severity, impactScore,
-                PENDING, PENDING, PENDING, latencyMs);
+        return new AssessmentOutcome(ENGINE_RULE_FALLBACK, null, severity, outcome.impactScore(),
+                outcome.affectedScope(), outcome.rootCauseGuess(), mitigationSteps, latencyMs);
     }
 
     @Override
@@ -103,10 +116,5 @@ class TemporaryAssessmentAdapter implements AssessmentPort {
     @Override
     public void markAdopted(long assessmentId) {
         collaborationMapper.markAssessmentAdopted(assessmentId);
-    }
-
-    /** 供单元测试替换时钟。 */
-    LocalDateTime now() {
-        return LocalDateTime.now(clock);
     }
 }
