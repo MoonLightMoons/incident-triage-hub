@@ -6,17 +6,22 @@ import com.g01.incident.common.enums.UserRole;
 import com.g01.incident.model.dto.IncidentCreateRequest;
 import com.g01.incident.model.dto.IncidentListQuery;
 import com.g01.incident.model.dto.IncidentUpdateRequest;
+import com.g01.incident.model.dto.ActionCreateRequest;
 import com.g01.incident.model.dto.ReasonRequest;
 import com.g01.incident.model.dto.SubmitVerifyRequest;
 import com.g01.incident.model.dto.TriageRequest;
 import com.g01.incident.model.dto.VerifyRequest;
 import com.g01.incident.model.dto.VersionRequest;
+import com.g01.incident.model.vo.ActionVO;
 import com.g01.incident.model.vo.IncidentCreateResultVO;
 import com.g01.incident.model.vo.IncidentDetailVO;
 import com.g01.incident.model.vo.IncidentSummaryVO;
+import com.g01.incident.model.vo.TimelineEntryVO;
 import com.g01.incident.security.RequireRole;
+import com.g01.incident.service.ActionService;
 import com.g01.incident.service.IncidentCommandService;
 import com.g01.incident.service.IncidentQueryService;
+import com.g01.incident.service.TimelineService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -42,10 +47,17 @@ public class IncidentController {
 
     private final IncidentCommandService commandService;
     private final IncidentQueryService queryService;
+    private final ActionService actionService;
+    private final TimelineService timelineService;
 
-    public IncidentController(IncidentCommandService commandService, IncidentQueryService queryService) {
+    public IncidentController(IncidentCommandService commandService,
+                              IncidentQueryService queryService,
+                              ActionService actionService,
+                              TimelineService timelineService) {
         this.commandService = commandService;
         this.queryService = queryService;
+        this.actionService = actionService;
+        this.timelineService = timelineService;
     }
 
     /** #15 正式上报。 */
@@ -131,5 +143,21 @@ public class IncidentController {
     public Result<IncidentSummaryVO> close(@PathVariable long id,
                                            @Valid @RequestBody VersionRequest request) {
         return Result.ok(commandService.close(id, request));
+    }
+
+    /** #28 追加应急处置记录（仅当前处理人、仅处置中；不改变状态与版本号）。 */
+    @PostMapping("/{id}/actions")
+    @RequireRole(UserRole.ANALYST)
+    public Result<ActionVO> appendAction(@PathVariable long id,
+                                         @Valid @RequestBody ActionCreateRequest request) {
+        return Result.ok(actionService.append(id, request));
+    }
+
+    /** #29 时间轴：状态变更与处置记录在数据库侧合并后统一分页。 */
+    @GetMapping("/{id}/timeline")
+    public Result<PageResponse<TimelineEntryVO>> timeline(@PathVariable long id,
+                                                          @RequestParam(required = false) Long page,
+                                                          @RequestParam(required = false) Long size) {
+        return Result.ok(timelineService.timeline(id, page, size));
     }
 }
