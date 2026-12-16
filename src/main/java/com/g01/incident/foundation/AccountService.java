@@ -85,7 +85,10 @@ public class AccountService {
 
     @Transactional
     public User change(long id, UserRole role, Integer status) {
-        // 所有管理写入先按相同顺序锁定启用管理员，再读目标，避免两人同时退出。
+        // 账号按自增主键创建且不物理删除。先锁固定的最小主键行，串行化角色和状态写入。
+        // 等待者尚未触及角色索引，不会持有阻碍前一事务更新的间隙锁。随后用当前读复核。
+        db.queryForObject("SELECT id FROM sys_user FORCE INDEX (PRIMARY) ORDER BY id LIMIT 1 FOR UPDATE",
+                Long.class);
         var admins = db.queryForList("""
                 SELECT id FROM sys_user WHERE role='ADMIN' AND status=1 ORDER BY id FOR UPDATE
                 """, Long.class);
