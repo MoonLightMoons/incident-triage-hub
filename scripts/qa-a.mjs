@@ -10,7 +10,7 @@ const dir = mkdtempSync(resolve('target/qa-'))
 const bin = name => join(process.argv[2] || process.env.MYSQL_BIN || '', name)
 const dbPort = 33872, port = 19327
 const args = ['--no-defaults','--datadir='+join(dir,'data'),'--tmpdir='+dir,
-    '--secure-file-priv=NULL','--port='+dbPort,'--bind-address=127.0.0.1','--mysqlx=OFF','--console']
+    '--secure-file-priv=NULL','--port='+dbPort,'--bind-address=127.0.0.1','--innodb-redo-log-capacity=16M','--mysqlx=OFF','--console']
 const sql = input => execFileSync(bin('mysql'),['--no-defaults','--connect-timeout=1','-h127.0.0.1','-P'+dbPort,'-uroot',
     '--default-character-set=utf8mb4','-N','-B'],{input,encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim()
 const query = sqlText => sql('USE qa;\n'+sqlText)
@@ -151,17 +151,41 @@ async function test() {
     await put(rule,m,{scoreBands:bands},50000)
     assert(snapshot()===before,'审计故障后数据库发生变化')
     query('DROP TRIGGER qa_fail')
-    const race = await Promise.all([
-        put('users/'+admin+'/status',m,{status:0},[200,40905]),
-        put('users/'+other+'/role',m2,{role:'REPORTER'},[200,40905])
-    ])
-    assert.deepEqual(race.sort(),[200,40905])
-    const remaining = query("SELECT id FROM sys_user WHERE role='ADMIN' AND status=1")
-    assert([String(admin),String(other)].includes(remaining))
-    const winner = remaining==admin?m:m2
-    await put('users/'+remaining+'/status',winner,{status:0},40905)
-    await put('users/'+remaining+'/role',winner,{role:'REPORTER'},40905)
-    assert.equal(count(),9)
+    // QA-06 每轮从同一隔离夹具起跑，交替发起顺序，按实际响应核对胜负。
+    const rounds = 30
+    const wins = [0,0]
+    const initial = count()
+    const disable = () => put('users/'+admin+'/status',m,{status:0},[200,40905])
+    const demote = () => put('users/'+other+'/role',m2,{role:'REPORTER'},[200,40905])
+    let remaining
+    for (let i=0; i<rounds; i++) {
+        if (i) query("UPDATE sys_user SET role='ADMIN',status=1,token_version=0 WHERE id IN ("+admin+","+other+")")
+        const first = seq+1
+        const calls = i%2 ? [demote,disable] : [disable,demote]
+        const result = await Promise.all(calls.map(run=>run()))
+        assert.deepEqual([...result].sort(),[200,40905])
+        const index = result.indexOf(200)
+        const disabled = calls[index]===disable
+        wins[disabled?0:1]++
+        const changed = disabled ? admin : other
+        remaining = disabled ? other : admin
+        const state = query(
+            "SELECT id FROM sys_user WHERE role='ADMIN' AND status=1;"+
+            "SELECT role,status,token_version FROM sys_user WHERE id="+remaining+";"+
+            "SELECT role,status,token_version FROM sys_user WHERE id="+changed+";"+
+            "SELECT COUNT(*) FROM sys_admin_audit_log;"+
+            "SELECT operator_id,target_id,request_id FROM sys_admin_audit_log WHERE target_type='USER' AND action='UPDATE' ORDER BY id DESC LIMIT 1")
+        assert.deepEqual(state.split(/\r?\n/),[
+            String(remaining),'ADMIN\t1\t0',disabled?'ADMIN\t0\t1':'REPORTER\t1\t0',
+            String(initial+i+1),[changed,changed,'qa-a-'+(first+index)].join('\t')
+        ])
+    }
+    console.log('QA-06 m1/m2',wins)
+    assert(wins.every(n=>n>0))
+    const survivor = remaining===admin?m:m2
+    await put('users/'+remaining+'/status',survivor,{status:0},40905)
+    await put('users/'+remaining+'/role',survivor,{role:'REPORTER'},40905)
+    assert.equal(count(),initial+rounds)
     console.log('PASS',seq,'requests')
 }
 
