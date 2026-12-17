@@ -46,7 +46,7 @@ function submit() {
 </script>
 <template>
   <div :class="profile ? 'narrow' : 'auth'">
-    <div v-if="!profile" class="brand"><img src="/mark.svg" alt="" />Triage Hub</div>
+    <div v-if="!profile" class="brand">事件分诊中心</div>
     <div v-if="profile && session.user" class="panel stack">
       <div class="row between">
         <h2>{{ session.user.realName }}</h2>

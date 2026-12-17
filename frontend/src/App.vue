@@ -23,7 +23,7 @@ const nav = computed(() => [
   <div :class="{ focus: session.focus && desk }">
     <header v-if="session.user">
       <div class="wrap row between">
-        <RouterLink class="brand" to="/incidents"><img src="/mark.svg" alt="" />Triage Hub</RouterLink>
+        <RouterLink class="brand" to="/incidents">事件分诊中心</RouterLink>
         <nav>
           <RouterLink
             v-for="n in nav"
