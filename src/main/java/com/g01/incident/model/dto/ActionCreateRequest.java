@@ -31,7 +31,7 @@ public class ActionCreateRequest {
     }
 
     public void setActionType(String actionType) {
-        this.actionType = actionType;
+        this.actionType = actionType == null ? null : actionType.strip();
     }
 
     public String getActionDetail() {
@@ -39,7 +39,7 @@ public class ActionCreateRequest {
     }
 
     public void setActionDetail(String actionDetail) {
-        this.actionDetail = actionDetail;
+        this.actionDetail = actionDetail == null ? null : actionDetail.strip();
     }
 
     public Integer getCostMinutes() {

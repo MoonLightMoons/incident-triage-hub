@@ -30,4 +30,9 @@ public record IncidentCreateRequest(
         @NotNull(message = "故障发生时间不能为空")
         OffsetDateTime occurredAt
 ) {
+    /** 先去除首尾空白再交给 Bean Validation，避免"刚好达到长度上限 + 多余空格"被误判。 */
+    public IncidentCreateRequest {
+        title = title == null ? null : title.strip();
+        description = description == null ? null : description.strip();
+    }
 }

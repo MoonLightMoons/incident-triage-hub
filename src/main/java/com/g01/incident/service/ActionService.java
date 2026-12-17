@@ -53,7 +53,10 @@ public class ActionService implements ActionPort {
     @Transactional(rollbackFor = Exception.class)
     public ActionVO append(long incidentId, ActionCreateRequest request) {
         UserContext.LoginUser me = UserContext.require();
-        Incident incident = incidentMapper.selectById(incidentId);
+        // 与"提请验证"互斥：必须在事务内用当前读锁定工单行，拿到最新状态后再校验归属与状态。
+        // 若用普通 selectById，读到的仍是事务开始时的快照，可能出现
+        // "工单已进入 PENDING_VERIFY，却仍成功追加处置记录"的并发脏写。
+        Incident incident = incidentMapper.selectForUpdate(incidentId);
         if (incident == null) {
             throw BusinessException.of(ErrorCode.RESOURCE_NOT_FOUND, "工单不存在");
         }
