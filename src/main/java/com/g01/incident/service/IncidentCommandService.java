@@ -19,6 +19,7 @@ import com.g01.incident.model.vo.IncidentCreateResultVO;
 import com.g01.incident.model.vo.IncidentSummaryVO;
 import com.g01.incident.model.vo.TriageResultVO;
 import com.g01.incident.security.UserContext;
+import com.g01.incident.service.assessment.PreviewAssessmentCache;
 import com.g01.incident.service.port.ActionPort;
 import com.g01.incident.service.port.AssessmentPort;
 import java.time.Clock;
@@ -49,6 +50,7 @@ public class IncidentCommandService {
     private final IncidentStatusLogMapper statusLogMapper;
     private final IncidentAccessGuard accessGuard;
     private final AssessmentPort assessmentPort;
+    private final PreviewAssessmentCache previewCache;
     private final ActionPort actionPort;
     private final IncidentRegistrationTx registrationTx;
     private final Clock clock;
@@ -57,6 +59,7 @@ public class IncidentCommandService {
                                   IncidentStatusLogMapper statusLogMapper,
                                   IncidentAccessGuard accessGuard,
                                   AssessmentPort assessmentPort,
+                                  PreviewAssessmentCache previewCache,
                                   ActionPort actionPort,
                                   IncidentRegistrationTx registrationTx,
                                   Clock clock) {
@@ -64,6 +67,7 @@ public class IncidentCommandService {
         this.statusLogMapper = statusLogMapper;
         this.accessGuard = accessGuard;
         this.assessmentPort = assessmentPort;
+        this.previewCache = previewCache;
         this.actionPort = actionPort;
         this.registrationTx = registrationTx;
         this.clock = clock;
@@ -85,8 +89,9 @@ public class IncidentCommandService {
         String description = requireText(request.description(), "故障描述");
 
         String dedupKey = DedupKeyFactory.of(me.userId(), request.assetId(), title, clock.instant());
-        AssessmentPort.AssessmentOutcome outcome =
-                assessmentPort.evaluate(request.assetId(), title, description);
+        AssessmentPort.AssessmentOutcome outcome = previewCache
+                .consume(me.userId(), request.assetId(), title, description)
+                .orElseGet(() -> assessmentPort.evaluate(request.assetId(), title, description));
 
         IncidentRegistrationTx.Outcome registered = registrationTx.register(
                 new IncidentRegistrationTx.Command(me.userId(), request.assetId(), title, description,

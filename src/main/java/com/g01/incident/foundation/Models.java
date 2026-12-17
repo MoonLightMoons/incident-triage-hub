@@ -100,4 +100,34 @@ public final class Models {
 
     public record LocalRuleChange(@NotNull @Size(min=5,max=5) List<@NotNull @Valid LocalAssetScore> assetScores,
                                   @NotNull @Size(max=20) List<@NotNull @Valid LocalSignalTier> signalTiers) {}
+
+    public record LlmConfigView(boolean enabled,
+                                String baseUrl,
+                                boolean apiKeyConfigured,
+                                String apiKeyMasked,
+                                String modelName,
+                                double temperature,
+                                Integer maxTokens,
+                                int connectTimeoutMs,
+                                int readTimeoutMs,
+                                String systemPrompt,
+                                String source) {}
+
+    public record LlmConfigChange(@NotNull Boolean enabled,
+                                  @Size(max=255) String baseUrl,
+                                  @Size(max=255) String apiKey,
+                                  Boolean clearApiKey,
+                                  @Size(max=128) String modelName,
+                                  @NotNull @DecimalMin("0.0") @DecimalMax("2.0") Double temperature,
+                                  @Min(64) @Max(32768) Integer maxTokens,
+                                  @NotNull @Min(500) @Max(60000) Integer connectTimeoutMs,
+                                  @NotNull @Min(1000) @Max(120000) Integer readTimeoutMs,
+                                  @Size(max=4000) String systemPrompt) {
+        public LlmConfigChange {
+            baseUrl = baseUrl == null ? "" : trim(baseUrl);
+            apiKey = apiKey == null ? null : apiKey.strip();
+            modelName = modelName == null ? "" : trim(modelName);
+            systemPrompt = systemPrompt == null ? "" : trim(systemPrompt);
+        }
+    }
 }

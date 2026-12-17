@@ -22,11 +22,14 @@ public class FoundationController {
     private final AccountService accounts;
     private final CatalogService catalog;
     private final LocalRuleService localRules;
+    private final LlmConfigService llmConfig;
 
-    public FoundationController(AccountService accounts, CatalogService catalog, LocalRuleService localRules) {
+    public FoundationController(AccountService accounts, CatalogService catalog,
+                                LocalRuleService localRules, LlmConfigService llmConfig) {
         this.accounts = accounts;
         this.catalog = catalog;
         this.localRules = localRules;
+        this.llmConfig = llmConfig;
     }
 
     @PostMapping("/auth/register")
@@ -114,5 +117,16 @@ public class FoundationController {
     @RequireRole(ADMIN)
     public Result<LocalRuleEngine.Config> updateLocalRules(@Valid @RequestBody LocalRuleChange body) {
         return Result.ok(localRules.update(body));
+    }
+
+    @GetMapping("/llm-config")
+    public Result<LlmConfigView> llmConfig() {
+        return Result.ok(llmConfig.getView());
+    }
+
+    @PutMapping("/llm-config")
+    @RequireRole(ADMIN)
+    public Result<LlmConfigView> updateLlmConfig(@Valid @RequestBody LlmConfigChange body) {
+        return Result.ok(llmConfig.update(body));
     }
 }

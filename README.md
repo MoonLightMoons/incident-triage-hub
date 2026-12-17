@@ -2,7 +2,7 @@
 
 面向高校信息中心与企业 IT 运维团队的 Java Web 课设（T12）。支持事件上报、AI 辅助定级、处置、验证、归档与统计；外部模型不可用时使用本地规则。
 
-Java 21 后端已实现 [34 个接口](docs/api.md)，支持三类角色、双引擎评估、可配置本地评分规则和三张报表。[Vue 前端](docs/frontend.md) 提供工单队列与详情并排布局。查看[后端回归结果](docs/qa-report.md)。
+Java 21 后端已实现 [38 个接口](docs/api.md)，支持三类角色、双引擎与多轮 AI 研判讨论、可配置本地评分/LLM 参数及三张报表。[Vue 前端](docs/frontend.md) 提供工单队列与详情并排布局。查看[后端回归结果](docs/qa-report.md)。
 
 ## 演示登录账号
 
@@ -31,7 +31,7 @@ Java 21 后端已实现 [34 个接口](docs/api.md)，支持三类角色、双�
 
 ## 运行
 
-当前可启动后端。已有旧库按需执行 `SOURCE sql/upgrade-admin-audit.sql;` 和 `SOURCE sql/upgrade-local-rule.sql;`，保留原数据。**仅空库或明确可重置的演示库可执行 schema.sql，脚本会删除已有表。**
+当前可启动后端。已有旧库按需执行 `SOURCE sql/upgrade-admin-audit.sql;`、`SOURCE sql/upgrade-local-rule.sql;` 和 `SOURCE sql/upgrade-llm-and-discussion.sql;`，保留原数据。**仅空库或明确可重置的演示库可执行 schema.sql，脚本会删除已有表。**
 
 1. 安装 Java 21、Maven、MySQL 8.0.46 及Node.js 24、pnpm 11。建立独立开发库，使用 MySQL 客户端执行 `SOURCE sql/schema.sql;`、`SOURCE sql/seed.sql;`。
 2. 在项目根目录配置 `.env`。已有文件直接编辑，首次创建可复制 [.env.example](.env.example)。填写 `DB_URL`（JDBC 地址）、`DB_USERNAME`、`DB_PASSWORD`，按需配置 `JWT_SECRET` 和外部模型。已初始化的远程库可直接连接，无需启动本地 MySQL 或重新执行 SQL。
@@ -55,7 +55,7 @@ Java 21 后端已实现 [34 个接口](docs/api.md)，支持三类角色、双�
 
 ## 后端联调
 
-未配置模型时使用本地规则。启用获准的外部模型时，通过环境变量设置 `AI_BASE_URL`（含版本路径，例如 `https://example.org/v1`）、`AI_API_KEY` 和 `AI_MODEL`。应用追加 `/chat/completions`，不要重复填写。连接和读取超时默认分别为 2000、5000 毫秒。外部服务使用 HTTPS，回环地址支持 HTTP 模拟。
+未配置模型时使用本地规则。启用外部模型时，通过环境变量设置 `AI_BASE_URL`（含版本路径，例如 `https://example.org/v1` 或 `http://127.0.0.1:11434/v1`）、`AI_API_KEY` 和 `AI_MODEL`。应用追加 `/chat/completions`，不要重复填写。连接和读取超时默认分别为 2000、5000 毫秒，支持 HTTP 与 HTTPS 及 Spring AI 默认重试。
 
 在项目根目录执行 `mvn clean verify` 后运行 `node scripts/qa-a.mjs --docker`，需要 Docker、Node.js 24 及空闲端口 33872、19327。脚本创建独立 MySQL 8.0.46 容器和本地模型模拟服务，结束时删除该测试容器。也可传入本机 MySQL 的 bin 目录代替 `--docker`。
 

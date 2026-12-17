@@ -4,10 +4,11 @@ import { GripVertical, RotateCcw, X, Clock } from 'lucide-vue-next'
 import { api, useSession, useTask, tell } from './api'
 import { type Rule } from './domain'
 import LocalRulesPanel from './LocalRulesPanel.vue'
+import LlmConfigPanel from './LlmConfigPanel.vue'
 
 const session = useSession()
 const admin = computed(() => session.role === 'ADMIN')
-const activeTab = ref<'severity' | 'local'>('severity')
+const activeTab = ref<'severity' | 'local' | 'llm'>('severity')
 
 const rules = ref<Rule[]>([]),
   selected = ref<Rule>(),
@@ -167,9 +168,18 @@ function save() {
       >
         本地评分规则
       </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === 'llm'"
+        @click="activeTab = 'llm'"
+      >
+        AI 模型配置
+      </button>
     </div>
   </div>
   <LocalRulesPanel v-if="activeTab === 'local'" />
+  <LlmConfigPanel v-else-if="activeTab === 'llm'" />
   <div v-else class="stack">
     <section v-if="rules.length" class="panel stack distribution">
       <div class="row between">

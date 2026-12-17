@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { Sparkles, Compass, Radar, GitBranch, ShieldCheck } from 'lucide-vue-next'
 import type { Suggestion } from './domain'
+import { renderMarkdown } from './markdown'
 
 const props = defineProps<{ value: Suggestion }>()
 
@@ -77,15 +78,15 @@ const isLlm = computed(() => props.value.engineType === 'LLM_API')
       <div class="advice-items">
         <div class="advice-row">
           <b><Radar />影响范围</b>
-          <p>{{ value.affectedScope }}</p>
+          <div class="md-body compact-md" v-html="renderMarkdown(value.affectedScope)"></div>
         </div>
         <div class="advice-row">
           <b><GitBranch />根因推测</b>
-          <p>{{ value.rootCauseGuess }}</p>
+          <div class="md-body compact-md" v-html="renderMarkdown(value.rootCauseGuess)"></div>
         </div>
         <div class="advice-row">
           <b><ShieldCheck />处置建议</b>
-          <p>{{ value.mitigationSteps }}</p>
+          <div class="md-body compact-md" v-html="renderMarkdown(value.mitigationSteps)"></div>
         </div>
       </div>
     </div>

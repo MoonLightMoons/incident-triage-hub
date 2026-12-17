@@ -13,6 +13,7 @@ import {
   ShieldAlert,
   Wrench,
   Bell,
+  MessageSquare,
 } from 'lucide-vue-next'
 import { useSession, useTask, api, tell, ApiError } from './api'
 import {
@@ -31,7 +32,9 @@ import {
 import UiSelect from './UiSelect.vue'
 import StatusBadge from './StatusBadge.vue'
 import Advice from './Advice.vue'
+import AiDiscussionPanel from './AiDiscussionPanel.vue'
 import Pager from './Pager.vue'
+import { renderMarkdown } from './markdown'
 
 const props = defineProps<{ id: number; refreshToken?: number }>(),
   emit = defineEmits<{ updated: [] }>()
@@ -56,7 +59,18 @@ const verifyOptions = [
   { label: '验证通过', value: true },
   { label: '打回处置', value: false },
 ]
-const tabs = ['概览', '评估历史', '处置时间轴'] as const
+const baseTabs = ['概览', '评估历史', '处置时间轴'] as const
+const discussTab = 'AI 研判讨论'
+const tabs = computed(() =>
+  session.role && session.role !== 'REPORTER' ? [...baseTabs, discussTab] : [...baseTabs],
+)
+const canDiscuss = computed(() => {
+  const s = detail.value?.status
+  return (
+    session.role !== 'REPORTER' &&
+    Boolean(s && ['PENDING_TRIAGE', 'TRIAGED', 'IN_PROGRESS', 'PENDING_VERIFY'].includes(s))
+  )
+})
 const names = {
   update: '补充描述',
   cancel: '撤回工单',
@@ -172,7 +186,7 @@ watch(
     modal.value?.close()
     op.value = undefined
     modalError.value = ''
-    tab.value = tabs[0]
+    tab.value = baseTabs[0]
     detail.value = undefined
     ++timelineSeq
     timelineLoading.value = false
@@ -188,16 +202,20 @@ watch(
   () => props.refreshToken,
   (val, prev) => {
     if (val === undefined || val === prev) return
-    const assessmentPage = tab.value === tabs[1] ? detail.value?.assessments.page || 1 : 1
+    const assessmentPage = tab.value === baseTabs[1] ? detail.value?.assessments.page || 1 : 1
     fetchDetail(assessmentPage)
-    if (tab.value === tabs[2]) logs(timeline.value?.page || 1)
+    if (tab.value === baseTabs[2]) logs(timeline.value?.page || 1)
   },
 )
 
-function changeTab(name: (typeof tabs)[number]) {
+function changeTab(name: string) {
   tab.value = name
-  if (name === tabs[2]) logs(1)
-  else if (name === tabs[0] && detail.value && detail.value.assessments.page !== 1) fetchDetail(1)
+  if (name === baseTabs[2]) logs(1)
+  else if (name === baseTabs[0] && detail.value && detail.value.assessments.page !== 1) fetchDetail(1)
+}
+function onDiscussionAssessed() {
+  fetchDetail(1)
+  emit('updated')
 }
 
 const firstLevel = computed(() => {
@@ -395,8 +413,8 @@ function save() {
         {{ name }}
       </button>
     </div>
-    <div v-if="tab === tabs[0]" class="stack tab-body">
-      <p>{{ detail.description }}</p>
+    <div v-if="tab === baseTabs[0]" class="stack tab-body">
+      <div class="md-body" v-html="renderMarkdown(detail.description)"></div>
       <div class="info-grid">
         <div class="info-cell">
           <small>当前处理人</small>
@@ -423,27 +441,47 @@ function save() {
         </div>
       </div>
       <div v-if="detail.triageReason" class="rule-hint">
-        <b>定级理由：</b>{{ detail.triageReason }}
+        <b>定级理由：</b>
+        <div class="md-body compact-md" v-html="renderMarkdown(detail.triageReason)"></div>
       </div>
       <div v-if="detail.status === 'PENDING_VERIFY' && latestRepair" class="verify-card stack">
         <strong class="row"><CheckCircle2 />待验证修复说明</strong>
-        <p><b>修复结论</b>　{{ latestRepair.actionDetail }}</p>
-        <p v-if="latestRepair.verifyMethod"><b>验证方法</b>　{{ latestRepair.verifyMethod }}</p>
-        <p v-if="latestRepair.expectedResult"><b>预期结果</b>　{{ latestRepair.expectedResult }}</p>
+        <div>
+          <b>修复结论</b>
+          <div class="md-body compact-md" v-html="renderMarkdown(latestRepair.actionDetail)"></div>
+        </div>
+        <div v-if="latestRepair.verifyMethod">
+          <b>验证方法</b>
+          <div class="md-body compact-md" v-html="renderMarkdown(latestRepair.verifyMethod)"></div>
+        </div>
+        <div v-if="latestRepair.expectedResult">
+          <b>预期结果</b>
+          <div class="md-body compact-md" v-html="renderMarkdown(latestRepair.expectedResult)"></div>
+        </div>
       </div>
       <template v-if="latestAssessment">
-        <div class="row between">
+        <div class="row between" style="flex-wrap: wrap; gap: 8px">
           <small
             >最近一次评估 #{{ latestAssessment.id }} · {{ date(latestAssessment.createdAt) }} ·
             {{ zone }}</small
           >
-          <span v-if="latestAssessment.id === detail.referenceAssessmentId" class="pill">定级参考</span>
-          <span v-else-if="detail.assessments.total > 1" class="pill">复评记录</span>
+          <div class="row">
+            <span v-if="latestAssessment.id === detail.referenceAssessmentId" class="pill">定级参考</span>
+            <span v-else-if="detail.assessments.total > 1" class="pill">复评记录</span>
+            <button
+              v-if="session.role !== 'REPORTER'"
+              type="button"
+              class="link"
+              @click="changeTab(discussTab)"
+            >
+              <MessageSquare />与 AI 讨论
+            </button>
+          </div>
         </div>
         <Advice :value="latestAssessment" />
       </template>
     </div>
-    <div v-else-if="tab === tabs[1]" class="stack tab-body history">
+    <div v-else-if="tab === baseTabs[1]" class="stack tab-body history">
       <div class="stack history-list" :key="detail.assessments.page">
         <p v-if="detailLoading && !detail.assessments.items.length" class="empty">正在读取评估历史…</p>
         <div v-for="(a, i) in detail.assessments.items" :key="a.id" class="stack">
@@ -464,7 +502,7 @@ function save() {
       </div>
       <Pager :busy="detailLoading" v-bind="detail.assessments" @change="fetchDetail($event, true)" />
     </div>
-    <div v-else class="stack tab-body history">
+    <div v-else-if="tab === baseTabs[2]" class="stack tab-body history">
       <div class="stack history-list" :key="timeline?.page">
         <p v-if="timelineLoading && !timeline?.items.length" class="empty">正在读取处置时间轴…</p>
         <div v-if="timeline?.items.length" class="timeline">
@@ -493,7 +531,11 @@ function save() {
                 </div>
                 <small class="mono">{{ entry.operatorName }} · {{ date(entry.createdAt) }}</small>
               </div>
-              <p v-if="entry.remark || entry.actionDetail">{{ entry.remark || entry.actionDetail }}</p>
+              <div
+                v-if="entry.remark || entry.actionDetail"
+                class="md-body compact-md"
+                v-html="renderMarkdown(entry.remark || entry.actionDetail)"
+              ></div>
               <div v-if="entry.verifyMethod" class="tl-verify">
                 <div><b>验证方法：</b>{{ entry.verifyMethod }}</div>
                 <div v-if="entry.expectedResult"><b>预期结果：</b>{{ entry.expectedResult }}</div>
@@ -504,6 +546,14 @@ function save() {
         <p v-if="!timelineLoading && timeline && !timeline.items.length" class="empty">暂无时间轴记录</p>
       </div>
       <Pager :busy="timelineLoading" v-if="timeline" v-bind="timeline" @change="logs($event)" />
+    </div>
+    <div v-else class="tab-body">
+      <AiDiscussionPanel
+        :incident-id="detail.id"
+        :can-discuss="canDiscuss"
+        @assessed="onDiscussionAssessed"
+        @view-history="changeTab(baseTabs[1])"
+      />
     </div>
     <div v-if="available.length" class="row controls">
       <button

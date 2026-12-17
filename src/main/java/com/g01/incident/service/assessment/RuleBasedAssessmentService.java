@@ -64,8 +64,7 @@ public class RuleBasedAssessmentService implements AssessmentPort {
         boolean sensitive = SensitiveTextDetector.containsSensitive(title, description)
                 || SensitiveTextDetector.containsSensitive(asset.getCategory(), null);
         var suggestion = sensitive ? null : model.suggest(title, description, asset.getCategory(), criticality);
-        if (suggestion != null && suggestion.severity().equals(
-                collaborationMapper.selectSeverityCodeByScore(suggestion.score()))) {
+        if (suggestion != null) {
             return new AssessmentOutcome("LLM_API", suggestion.model(), suggestion.severity(), suggestion.score(),
                     suggestion.scope(), suggestion.cause(), suggestion.steps(),
                     (int) ((System.nanoTime() - startedAt) / 1_000_000L));

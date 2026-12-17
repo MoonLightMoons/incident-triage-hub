@@ -1902,3 +1902,114 @@ tbody tr:hover {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ===== 公共安全 Markdown 排版 ===== */
+.md-body {
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.md-body.compact-md {
+  font-size: 13px;
+  line-height: 1.66;
+}
+.md-body h1,
+.md-body h2,
+.md-body h3,
+.md-body h4 {
+  color: var(--abyss);
+  margin: 10px 0 5px;
+  line-height: 1.38;
+}
+.md-body h1:first-child,
+.md-body h2:first-child,
+.md-body h3:first-child,
+.md-body h4:first-child {
+  margin-top: 0;
+}
+.md-body h1 {
+  font-size: 16.5px;
+}
+.md-body h2 {
+  font-size: 15px;
+}
+.md-body h3,
+.md-body h4 {
+  font-size: 13.8px;
+}
+.md-body p {
+  margin: 0 0 7px;
+  white-space: normal;
+  color: inherit;
+}
+.md-body p:last-child {
+  margin-bottom: 0;
+}
+.md-body strong {
+  color: var(--abyss);
+  font-weight: 660;
+}
+.md-body ul,
+.md-body ol {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+}
+.md-body ul:last-child,
+.md-body ol:last-child {
+  margin-bottom: 0;
+}
+.md-body li {
+  margin: 2.5px 0;
+}
+.md-body blockquote {
+  margin: 7px 0;
+  padding: 7px 12px;
+  border-left: 3px solid var(--sea);
+  background: #f3f9fd;
+  border-radius: 0 8px 8px 0;
+  color: #254f6b;
+  font-size: 13px;
+}
+.md-body code {
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: 12.5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #edf4f9;
+  color: #0b4a70;
+}
+.md-body pre {
+  margin: 8px 0;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: #0d2538;
+  color: #e6f3fb;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.md-body pre code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+}
+.md-body hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 10px 0;
+}
+.md-body .md-table-wrap {
+  overflow-x: auto;
+  margin: 8px 0;
+}
+.md-body table {
+  font-size: 12.5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.md-body th,
+.md-body td {
+  padding: 7px 10px;
+  white-space: normal;
+}

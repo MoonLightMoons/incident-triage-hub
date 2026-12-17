@@ -78,6 +78,36 @@ export interface LocalRuleConfig {
   assetScores: LocalAssetScore[]
   signalTiers: LocalSignalTier[]
 }
+export interface LlmConfigView {
+  enabled: boolean
+  baseUrl: string
+  apiKeyConfigured: boolean
+  apiKeyMasked: string
+  modelName: string
+  temperature: number
+  maxTokens: number | null
+  connectTimeoutMs: number
+  readTimeoutMs: number
+  systemPrompt: string
+  source: string
+}
+export interface DiscussionItem {
+  id: number
+  role: 'USER' | 'ASSISTANT'
+  operatorId: number
+  operatorName: string
+  content: string
+  assessmentId: number | null
+  engineType: string | null
+  modelName: string | null
+  latencyMs: number | null
+  createdAt: string
+}
+export interface DiscussionExchange {
+  userMessage: DiscussionItem
+  assistantMessage: DiscussionItem
+  assessment: Assessment | null
+}
 export interface Suggestion {
   engineType: string
   modelName: string | null

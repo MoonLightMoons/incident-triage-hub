@@ -39,6 +39,12 @@ public class AdminAudit {
         append("LOCAL_RULE", 1L, before, after, "assetScores", "signalTiers");
     }
 
+    /** 记录 LLM 配置变更审计（仅记录脱敏视图，严禁写入明文 API Key）。 */
+    public void llmConfig(LlmConfigView before, LlmConfigView after) {
+        append("LLM_CONFIG", 1L, before, after, "enabled", "baseUrl", "apiKeyConfigured",
+                "modelName", "temperature", "maxTokens", "connectTimeoutMs", "readTimeoutMs", "systemPrompt");
+    }
+
     private void append(String type, long id, Object before, Object after, String... fields) {
         ObjectNode next = json.valueToTree(after);
         next.retain(fields);

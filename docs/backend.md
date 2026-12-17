@@ -4,11 +4,11 @@ Java Web 为项目核心。业务规则见[需求规格](requirements.md)，HTTP
 
 ## 1. 工程与分层
 
-Java 21、Spring Boot 3.3.x、Maven、MyBatis-Plus 3.5.x、MySQL 8.0.46；使用 JJWT 0.12.x、BCrypt、Jakarta Validation、Knife4j（dev）、RestClient（兼容 OpenAI 协议的模型接口）。A 初始化时固定依赖版本。
+Java 21、Spring Boot 3.3.x、Maven、MyBatis-Plus 3.5.x、MySQL 8.0.46；使用 JJWT 0.12.x、BCrypt、Jakarta Validation、Knife4j（dev）、Spring AI 1.0.3（`spring-ai-starter-model-openai`，`ChatClient` + `OpenAiChatModel` 兼容 OpenAI 协议的模型接口）。A 初始化时固定依赖版本。
 
 根目录为 Maven 工程，包名 `com.g01.incident`。`common` 提供统一响应、枚举及分页；`config/security/exception` 负责配置、认证及异常；`controller/service/mapper/model` 分别处理请求、业务事务、持久化和 Entity/DTO/VO。单表条件使用 Wrapper，联查与聚合 SQL 位于 `src/main/resources/mapper/`。
 
-## 2. 数据库（8 张业务表、1 张审计表）
+## 2. 数据库（10 张业务表、1 张审计表）
 
 ID 为正整数自增主键；时间统一 UTC、`DATETIME(6)`；外键不级联删除历史。
 
@@ -18,11 +18,13 @@ ID 为正整数自增主键；时间统一 UTC、`DATETIME(6)`；外键不级联
 | `biz_asset` | `id, asset_code, asset_name, category, criticality, owner_name, sla_response_min, status, created_at, updated_at` | 编码唯一，重要度 1–5，SLA 正整数；类别/状态索引。 |
 | `biz_severity_rule` | `id, severity_code, severity_name, score_min, score_max, sla_resolve_hours, ai_prompt_hint, updated_at` | 等级编码唯一；校验 0 ≤ min ≤ max ≤ 100、SLA 正整数。 |
 | `biz_local_scoring_rule` | `id, config_json, updated_at` | 固定单行 `id = 1`，JSON 保存资产重要度 1–5 基础分及信号词加分档位；未初始化时回退默认规则。 |
+| `biz_llm_config` | `id, enabled, base_url, api_key, model_name, temperature, max_tokens, connect_timeout_ms, read_timeout_ms, system_prompt, updated_at` | 固定单行 `id = 1`，保存管理员在线配置的 LLM 参数；`api_key` 经 AES-256-GCM（`enc:v1:`）加密落库、对外脱敏，未配置时回退环境变量。 |
+| `biz_ai_discussion` | `id, incident_id, role, operator_id, content, assessment_id, engine_type, model_name, latency_ms, created_at` | 工单外键、操作者外键、可选关联新评估外键；支撑评估师/管理员与 AI 多轮上下文讨论。 |
 | `biz_incident` | `id, incident_no, title, description, asset_id, reporter_id, assignee_id, ai_severity, impact_score, final_severity, reference_assessment_id, triage_reason, status, dedup_key, version, occurred_at, created_at, resolved_at, updated_at` | 工单号、防重键分别唯一；资产、两责任人外键。建单时处理人、最终等级、参考评估及解决时间为空。定级验证评估属于本单。 |
 | `biz_ai_assessment` | `id, incident_id, engine_type, model_name, suggested_severity, impact_score, affected_scope, root_cause_guess, mitigation_steps, is_adopted, latency_ms, created_at` | 工单外键；时间、ID 升序首条为首次评估。 |
 | `biz_incident_action` | `id, incident_id, operator_id, action_type, action_detail, cost_minutes, verify_method, expected_result, created_at` | 工单、操作者外键；普通记录验证字段可空。 |
 | `biz_incident_status_log` | `id, incident_id, from_status, to_status, operator_id, remark, created_at` | 工单、操作者外键；首条原状态 NULL。 |
-| `sys_admin_audit_log` | `id, operator_id, target_type, target_id, action, before_json, after_json, request_id, created_at` | 操作者外键；目标类型为 USER、ASSET、SEVERITY_RULE、LOCAL_RULE，操作为 CREATE 或 UPDATE，前后值采用 JSON。仅追加，不得通过业务接口修改或删除。`(target_type, target_id, created_at, id)`、`request_id` 索引。 |
+| `sys_admin_audit_log` | `id, operator_id, target_type, target_id, action, before_json, after_json, request_id, created_at` | 操作者外键；目标类型为 USER、ASSET、SEVERITY_RULE、LOCAL_RULE、LLM_CONFIG，操作为 CREATE 或 UPDATE，前后值采用 JSON（LLM 配置仅记脱敏视图，不落明文密钥）。仅追加，不得通过业务接口修改或删除。`(target_type, target_id, created_at, id)`、`request_id` 索引。 |
 
 索引：三张明细表用 `(incident_id, created_at, id)`；工单的 `reporter_id`、`assignee_id`、`status` 分别与 `(created_at,id)` 组成索引；报表用 `(asset_id, created_at)`、`(created_at, final_severity, status)`。工单号随机段冲突可有限重试，勿混淆防重键冲突。
 
@@ -56,7 +58,7 @@ ID 为正整数自增主键；时间统一 UTC、`DATETIME(6)`；外键不级联
 
 ## 4. AI 评估
 
-预览、上报和复评共用评估入口。复评先在事务外计算，再锁定账号和工单，重新核对角色、令牌版本、归属、状态和版本后写入评估。外部调用每次至多一次，仅发送获准的清理后文本及分级配置；校验 JSON 必填字段、整数评分（0–100）及等级映射，不合规或失败时走本地规则。记录引擎、模型名及耗时。
+预览、上报和复评共用评估入口。同一上报人在预览后 10 分钟内未改动资产、标题与描述即正式提交时，服务端单次复用刚刚缓存的预览结果（防前端篡改，且避免重复调用模型导致分数波动）；内容变更或过期则重新评估。复评先在事务外计算，再锁定账号和工单，重新核对角色、令牌版本、归属、状态和版本后写入评估。外部调用基于 Spring AI `ChatClient` 对接 OpenAI 兼容模型（支持 HTTP/HTTPS 与自动重连，不限制响应体大小或强制严格 JSON 校验），仅发送清理后文本及分级配置；调用失败或超时时自动降级本地规则。记录引擎、模型名及耗时。
 
 | 本地评分条件 | 得分 |
 | --- | --- |
