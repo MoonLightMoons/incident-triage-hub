@@ -59,7 +59,7 @@ $hidden = -not ($listR.Data.items | Where-Object { $_.id -eq $assetId })
 Check 'QA-07' '普通用户目录中隐藏停用资产' ($listR.Code -eq 200 -and $hidden) "code=$($listR.Code) 隐藏=$hidden"
 $byId = Call 'GET' "/api/assets/$assetId" $r1 $null
 Check 'QA-07' '普通用户按 ID 查停用资产返回 40401' ($byId.Code -eq 40401) "code=$($byId.Code)"
-$audit = Sql "SELECT COUNT(*) FROM sys_admin_audit_log WHERE target_type LIKE '%asset%' OR target_id=$assetId;"
+$audit = Sql "SELECT COUNT(*) FROM sys_admin_audit_log WHERE target_type='ASSET' AND target_id=$assetId;"
 Check 'QA-07' '资产变更写入管理审计' ([int]$audit -ge 2) "audit_rows=$audit"
 
 Write-Host "`n=== QA-08 分级规则 ===" -ForegroundColor Cyan
@@ -127,3 +127,4 @@ $results | Format-Table -AutoSize | Out-String | Write-Host
 $pass = ($results | Where-Object { $_.结论 -eq 'PASS' }).Count
 $fail = ($results | Where-Object { $_.结论 -eq 'FAIL' }).Count
 Write-Host ("通过 $pass / 失败 $fail / 合计 " + $results.Count)
+if ($fail -gt 0) { exit 1 }

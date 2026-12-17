@@ -227,3 +227,4 @@ $pass = ($results | Where-Object { $_.结论 -eq 'PASS' }).Count
 $fail = ($results | Where-Object { $_.结论 -eq 'FAIL' }).Count
 $results | Where-Object { $_.结论 -eq 'FAIL' } | Format-Table -AutoSize | Out-String | Write-Host
 Write-Host ("通过 $pass / 失败 $fail / 合计 " + $results.Count)
+if ($fail -gt 0) { exit 1 }

@@ -64,7 +64,9 @@ WHERE i.id = 1;
 | `r` | `const`（PRIMARY） | 1 |
 | `s` | `const`（PRIMARY） | 1 |
 
-实测 0.0003 ms，4 张表全部主键常量查找，**不存在逐条回表**。评估历史走独立分页查询（`LIMIT/OFFSET`），一次请求固定 2 条 SQL。
+实测 0.0003 ms，4 张表全部主键常量查找，**不存在逐条回表**。
+
+**单次详情请求的 SQL 条数**：详情主查询 1 条 + 评估历史 `COUNT` 1 条 + 评估历史分页 1 条 = **共 3 条**（评估历史为独立分页，属预期设计，不是 N+1）。
 
 ## 3. 时间轴（两表合并分页）
 
@@ -81,7 +83,7 @@ SELECT t.* FROM (
 | `biz_incident_status_log` | `ref`，`idx_biz_incident_status_log_incident`，`Using index` | 0.16 ms（合计） |
 | `biz_incident_action` | `ref`，`idx_biz_incident_action_incident`，`Using index` | 同上 |
 
-**结论**：两个分支都走复合索引 `(incident_id, created_at, id)`，派生表只有 7 行；合并与排序在数据库侧完成，不会把全量记录拉到应用内存。
+**结论**：两个分支都走复合索引 `(incident_id, created_at, id)`，派生表只有 7 行；合并与排序在数据库侧完成，不会把全量记录拉到应用内存。**单次时间轴请求固定 2 条 SQL**（`COUNT` + 分页查询）。
 
 ## 4. 统计报表
 
@@ -133,4 +135,4 @@ WHERE i.status NOT IN ('REJECTED','CANCELLED') GROUP BY a.id ORDER BY c DESC, a.
 | 报表-一致率 | 0.012 ms | 0.626 ms | 否（范围索引） |
 | 报表-高风险资产 | 0.066 ms | 1.81 ms | 与总量线性相关 |
 
-所有接口都是**固定条数 SQL**（列表 2 条、详情 2 条、时间轴 2 条、报表 1 条），不存在按行回表或按行查询的 N+1 模式。
+所有接口都是**固定条数 SQL**（列表 2 条：`COUNT` + 分页；详情 3 条：主查询 + 评估 `COUNT` + 评估分页；时间轴 2 条：`COUNT` + 分页；报表各 1 条），条数与数据量无关，不存在按行回表或按行查询的 N+1 模式。

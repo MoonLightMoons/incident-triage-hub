@@ -1,4 +1,4 @@
-# 系统验收脚本（QA-01 ~ QA-09：账号与主数据）
+﻿# 系统验收脚本（QA-01 ~ QA-09：账号与主数据）
 # 用法：pwsh -File qa-accounts.ps1
 $ErrorActionPreference = 'Continue'
 $base = 'http://localhost:9001'
@@ -112,4 +112,5 @@ $results | Format-Table -AutoSize | Out-String | Write-Host
 $pass = ($results | Where-Object { $_.结论 -eq 'PASS' }).Count
 $fail = ($results | Where-Object { $_.结论 -eq 'FAIL' }).Count
 Write-Host ("通过 $pass / 失败 $fail / 合计 " + $results.Count)
+if ($fail -gt 0) { exit 1 }
 
