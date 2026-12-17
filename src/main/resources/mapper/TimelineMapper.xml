@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  时间轴查询（成员 B 主责，ACT-02）。
+
+  排序规则（与 API 契约 §5 逐条对应）：
+    created_at ASC  →  同一时刻 entryType ASC（'ACTION' < 'STATUS'，即 ACTION 在前）  →  id ASC
+  列名以第一个 SELECT 的别名为准，故 STATUS 分支先写。
+-->
+<mapper namespace="com.g01.incident.mapper.TimelineMapper">
+
+    <select id="selectTimeline" resultType="com.g01.incident.model.vo.TimelineEntryVO">
+        SELECT t.id             AS id,
+               t.entryType      AS entryType,
+               t.operatorId     AS operatorId,
+               t.operatorName   AS operatorName,
+               t.createdAt      AS createdAt,
+               t.fromStatus     AS fromStatus,
+               t.toStatus       AS toStatus,
+               t.remark         AS remark,
+               t.actionType     AS actionType,
+               t.actionDetail   AS actionDetail,
+               t.costMinutes    AS costMinutes,
+               t.verifyMethod   AS verifyMethod,
+               t.expectedResult AS expectedResult
+        FROM (
+            SELECT 'STATUS'          AS entryType,
+                   l.id              AS id,
+                   l.operator_id     AS operatorId,
+                   u.real_name       AS operatorName,
+                   l.created_at      AS createdAt,
+                   l.from_status     AS fromStatus,
+                   l.to_status       AS toStatus,
+                   l.remark          AS remark,
+                   NULL              AS actionType,
+                   NULL              AS actionDetail,
+                   NULL              AS costMinutes,
+                   NULL              AS verifyMethod,
+                   NULL              AS expectedResult
+            FROM biz_incident_status_log l
+                     LEFT JOIN sys_user u ON u.id = l.operator_id
+            WHERE l.incident_id = #{incidentId}
+
+            UNION ALL
+
+            SELECT 'ACTION',
+                   a.id,
+                   a.operator_id,
+                   u.real_name,
+                   a.created_at,
+                   NULL,
+                   NULL,
+                   NULL,
+                   a.action_type,
+                   a.action_detail,
+                   a.cost_minutes,
+                   a.verify_method,
+                   a.expected_result
+            FROM biz_incident_action a
+                     LEFT JOIN sys_user u ON u.id = a.operator_id
+            WHERE a.incident_id = #{incidentId}
+        ) t
+        ORDER BY t.createdAt ASC, t.entryType ASC, t.id ASC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countTimeline" resultType="long">
+        SELECT (SELECT COUNT(*) FROM biz_incident_status_log WHERE incident_id = #{incidentId})
+             + (SELECT COUNT(*) FROM biz_incident_action WHERE incident_id = #{incidentId})
+    </select>
+
+</mapper>

@@ -19,4 +19,7 @@ public record VerifyRequest(
         @Size(max = 500, message = "原因长度不能超过 500 个字符")
         String reason
 ) {
+    public VerifyRequest {
+        reason = reason == null ? null : reason.strip();
+    }
 }

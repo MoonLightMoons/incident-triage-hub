@@ -20,4 +20,7 @@ public record ReasonRequest(
         @Size(max = 500, message = "原因长度不能超过 500 个字符")
         String reason
 ) {
+    public ReasonRequest {
+        reason = reason == null ? null : reason.strip();
+    }
 }

@@ -119,4 +119,20 @@
                 #{costMinutes}, #{verifyMethod}, #{expectedResult}, #{createdAt})
     </insert>
 
+    <select id="selectActionById" resultType="com.g01.incident.model.vo.ActionVO">
+        SELECT a.id             AS id,
+               a.incident_id    AS incidentId,
+               a.operator_id    AS operatorId,
+               u.real_name      AS operatorName,
+               a.action_type    AS actionType,
+               a.action_detail  AS actionDetail,
+               a.cost_minutes   AS costMinutes,
+               a.verify_method  AS verifyMethod,
+               a.expected_result AS expectedResult,
+               a.created_at     AS createdAt
+        FROM biz_incident_action a
+                 LEFT JOIN sys_user u ON u.id = a.operator_id
+        WHERE a.id = #{actionId}
+    </select>
+
 </mapper>

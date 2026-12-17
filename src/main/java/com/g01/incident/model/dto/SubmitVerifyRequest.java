@@ -32,4 +32,9 @@ public record SubmitVerifyRequest(
         @Min(value = 0, message = "处置耗时不能为负数")
         Integer costMinutes
 ) {
+    public SubmitVerifyRequest {
+        repairSummary = repairSummary == null ? null : repairSummary.strip();
+        verifyMethod = verifyMethod == null ? null : verifyMethod.strip();
+        expectedResult = expectedResult == null ? null : expectedResult.strip();
+    }
 }

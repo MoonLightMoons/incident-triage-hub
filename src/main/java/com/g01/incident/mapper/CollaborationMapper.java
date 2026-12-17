@@ -3,6 +3,7 @@ package com.g01.incident.mapper;
 import com.g01.incident.model.row.ActionInsertRow;
 import com.g01.incident.model.row.AssessmentInsertRow;
 import com.g01.incident.model.row.AssetRow;
+import com.g01.incident.model.vo.ActionVO;
 import com.g01.incident.model.vo.AssessmentVO;
 import java.util.List;
 import org.apache.ibatis.annotations.Param;
@@ -45,4 +46,7 @@ public interface CollaborationMapper {
     int markAssessmentAdopted(@Param("assessmentId") long assessmentId);
 
     int insertAction(ActionInsertRow row);
+
+    /** 按主键读取处置记录，用于 #28 追加成功后回显。 */
+    ActionVO selectActionById(@Param("actionId") long actionId);
 }

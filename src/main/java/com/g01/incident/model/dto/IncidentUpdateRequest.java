@@ -18,4 +18,7 @@ public record IncidentUpdateRequest(
         @Size(max = 4000, message = "故障描述长度不能超过 4000 个字符")
         String description
 ) {
+    public IncidentUpdateRequest {
+        description = description == null ? null : description.strip();
+    }
 }

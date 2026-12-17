@@ -29,4 +29,8 @@ public record TriageRequest(
         @Size(max = 500, message = "定级理由长度不能超过 500 个字符")
         String triageReason
 ) {
+    public TriageRequest {
+        finalSeverity = finalSeverity == null ? null : finalSeverity.strip();
+        triageReason = triageReason == null ? null : triageReason.strip();
+    }
 }
