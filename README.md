@@ -21,7 +21,7 @@
 
 当前可启动后端。已有七表库仅执行 `SOURCE sql/upgrade-admin-audit.sql;`，保留原数据。**仅空库或明确可重置的演示库可执行 schema.sql，脚本会删除已有表。**
 
-1. 安装 Java 21、Maven、MySQL 8.4.13 及工程指定 Node.js/pnpm。建立独立开发库，使用 MySQL 客户端执行 `SOURCE sql/schema.sql;`、`SOURCE sql/seed.sql;`。
+1. 安装 Java 21、Maven、MySQL 8.0.46 及工程指定 Node.js/pnpm。建立独立开发库，使用 MySQL 客户端执行 `SOURCE sql/schema.sql;`、`SOURCE sql/seed.sql;`。
 2. 配置 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`JWT_SECRET`（见[配置约定](docs/backend.md#5-配置与打包)）。首次运行可不配置外部模型，在根目录运行：
 
    ```powershell
@@ -42,12 +42,12 @@
 
 ## 快速开始（本地开发）
 
-环境要求：**JDK 21 及以上**、Maven 3.9+、**MySQL 8.4（团队统一版本 8.4.13）**。低于 JDK 21 直接编译失败（工程启用了 21 的语法特性）。
+环境要求：**JDK 21 及以上**、Maven 3.9+、**MySQL 8.0.46**。低于 JDK 21 直接编译失败（工程启用了 21 的语法特性）。
 
 ```powershell
 # 0. 若终端提示找不到 mysql / mvn，先确认可执行文件在 PATH 中
 #    Windows 下 MySQL 的 bin 目录不在 PATH 是常见情况，按实际安装路径追加：
-$env:Path += ";C:\Program Files\MySQL\MySQL Server 8.4\bin"   # 或 D:\MySQL\MySQL Server 8.4\bin
+$env:Path += ";C:\Program Files\MySQL\MySQL Server 8.0\bin"   # 或 D:\MySQL\MySQL Server 8.0\bin
 #    未安装 Maven 时，可在 IDE 的 Maven 面板执行 clean + verify，或安装后重开终端使 PATH 生效。
 
 # 1. 建库并初始化（顺序固定：先 schema 后 seed；seed 会重建指定演示工单，仅限独立演示库）
@@ -99,42 +99,17 @@ curl.exe -s http://localhost:9001/api/health
 - **端口占用**：若报 `Web server failed to start. Port 9001 was already in use`，用 `Get-NetTCPConnection -State Listen -LocalPort 9001 | Select-Object OwningProcess` 查出 PID 后 `Stop-Process -Id <PID> -Force`。
 - **演示账号口令**：README 与 `.env.example` 里的 `你的口令` / `change-me` 均为占位符，必须替换为真实口令，否则应用能启动但数据库连接失败，`/api/health` 返回 `DOWN`。
 
-### MySQL 版本（统一 8.4.13）与注意事项
+### 确认 MySQL 服务端版本
 
-团队统一数据库版本为 **MySQL 8.4.13**（8.4 LTS 线，四段式版本号 `8.4.13.1`）。驱动锁定 `mysql-connector-j:8.4.0`——Connector/J 的 8.4 版本线只有一个发行版，服务整个 8.4.x 系列，因此无需随补丁号调整；Spring Boot 3.3.5 默认托管 8.3.0，已在 `pom.xml` 显式升级。
+开发、联调和验收统一使用 **MySQL 8.0.46**。连接目标实例后执行以下查询，版本应为 `8.0.46` 或带发行版后缀的 `8.0.46-…`。
 
-**确认服务端精确版本**（8.4.13 起 `VERSION()` 只返回三段，更新号需用 `VERSION_WITH_UPDATE()`）：
-
-```powershell
-mysql -uroot -p -e "SELECT VERSION() AS compatibility, VERSION_WITH_UPDATE() AS exact, @@port AS port, @@datadir AS datadir;"
-# 期望 exact = 8.4.13.1
+```sql
+SELECT VERSION(), DATABASE(), @@transaction_isolation;
 ```
 
-同时确认客户端与服务端指向同一版本（同一台机器装过多版本时容易混用）：
+Java 驱动沿用 `mysql-connector-j:8.4.0`。运行 B 的验收脚本前，将 `mysql.exe` 所在目录加入 PATH，或通过 `QA_MYSQL_EXE` 指定可执行文件的完整路径。
 
-```powershell
-mysql --version                                                  # 客户端版本
-(Get-CimInstance Win32_Service -Filter "Name='MySQL80'").PathName # 服务实际使用的 mysqld 路径
-```
-
-以下是相对 8.0 的差异，只有第一条会实际卡住连接：
-
-1. **`mysql_native_password` 在 8.4 默认已关闭。** 从 8.0 升级上来的旧账号若仍使用该插件，会被拒绝连接（`Access denied` / `plugin cannot be loaded`）。改用 `caching_sha2_password`：
-
-   ```sql
-   ALTER USER 'incident_app'@'%' IDENTIFIED WITH caching_sha2_password BY '你的口令';
-   FLUSH PRIVILEGES;
-   ```
-
-   ```powershell
-   # 排查当前账号用的是哪种插件（输出含 mysql_native_password 即为需要改）
-   mysql -uroot -p -e "select user,host,plugin from mysql.user where user='incident_app';"
-   ```
-
-2. **`caching_sha2_password` 走非 SSL 连接时**，JDBC URL 必须带 `allowPublicKeyRetrieval=true`（`.env.example` 与 README 示例均已包含），否则报 `Public Key Retrieval is not allowed`。
-3. **`mysql_upgrade` 已移除**（8.0.16 起弃用），原地升级由 `mysqld` 启动时自动完成，无需再执行该命令。
-4. `seed.sql` 使用的 `ON DUPLICATE KEY UPDATE ... VALUES(col)` 在 8.4 仍受支持（自 8.0.20 起标记 deprecated，只提示不影响执行）；`utf8mb4_0900_ai_ci` 与 `DATETIME(6)` 在 8.4 行为不变。
-5. **8.0 → 8.4 的数据目录升级不可逆。** `mysqld` 首次以 8.4 启动旧数据目录时会自动升级数据字典，之后**不能再回退到 8.0 二进制**（会拒绝启动）。升级前务必 `mysqldump` 或文件级备份；服务名可沿用（如 `MySQL80`）但实际二进制已是 8.4，此时 `net stop MySQL80` 仍有效。
+切换本地版本时请新建独立实例和数据目录。已有数据先备份，`schema.sql` 会删除并重建项目表。共享联调库仅用于业务联调，空库重建、并发和故障注入实验在独立验收库执行。
 
 ### 多人开发的数据库约定
 

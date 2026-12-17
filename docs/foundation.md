@@ -27,10 +27,10 @@ Invoke-RestMethod "$api/severity-rules" -Headers $headers
 
 ## 复验
 
-Windows，OpenJDK 24.0.1 编译目标 Java 21，Maven 3.9.16，MySQL 8.4.13，REPEATABLE-READ，Node.js 24.14.0。未在 JDK 21 运行时单独复测。先执行 `mvn clean verify`，再运行以下脚本。脚本仅用本机回环地址，需空闲端口 33872、19327。它在 target 下新建隔离实例，模拟断库、恢复及触发器故障。仅在隔离开发环境运行。
+原验收环境为 Windows，OpenJDK 24.0.1 编译目标 Java 21，Maven 3.9.16，MySQL 8.4.13，REPEATABLE-READ，Node.js 24.14.0。未在 JDK 21 运行时单独复测。当前使用 MySQL 8.0.46 复验时，先执行 `mvn clean verify`，再运行以下脚本。脚本仅用本机回环地址，需空闲端口 33872、19327。它在 target 下新建隔离实例，模拟断库、恢复及触发器故障。仅在隔离开发环境运行。
 
 ```powershell
-node scripts/qa-a.mjs 'D:\MySQL\MySQL Server 8.4\bin'
+node scripts/qa-a.mjs 'D:\MySQL\MySQL Server 8.0\bin'
 ```
 
 构建通过，合并后 36 项测试无失败。115 次 HTTP 请求覆盖 A 的 14 个接口及 B 的工单列表，详见[脱敏请求记录](qa-a.txt)。临时库从七表升级两次后保留 12 单，审计表初始为空。全新建库后重复执行种子脚本仍有 12 单、13 条评估，覆盖八种工单状态。报表窗口内 6 单、7 条评估、平均耗时 400 ms。

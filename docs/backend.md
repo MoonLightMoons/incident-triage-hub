@@ -4,7 +4,7 @@ Java Web 为项目核心。业务规则见[需求规格](requirements.md)，HTTP
 
 ## 1. 工程与分层
 
-Java 21、Spring Boot 3.3.x、Maven、MyBatis-Plus 3.5.x、MySQL 8.4.13；使用 JJWT 0.12.x、BCrypt、Jakarta Validation、Knife4j（dev）、RestClient（兼容 OpenAI 协议的模型接口）。A 初始化时固定依赖版本。
+Java 21、Spring Boot 3.3.x、Maven、MyBatis-Plus 3.5.x、MySQL 8.0.46；使用 JJWT 0.12.x、BCrypt、Jakarta Validation、Knife4j（dev）、RestClient（兼容 OpenAI 协议的模型接口）。A 初始化时固定依赖版本。
 
 根目录为 Maven 工程，包名 `com.g01.incident`。`common` 提供统一响应、枚举及分页；`config/security/exception` 负责配置、认证及异常；`controller/service/mapper/model` 分别处理请求、业务事务、持久化和 Entity/DTO/VO。单表条件使用 Wrapper，联查与聚合 SQL 位于 `src/main/resources/mapper/`。
 
