@@ -17,6 +17,7 @@ import com.g01.incident.model.entity.IncidentStatusLog;
 import com.g01.incident.model.vo.AssessmentVO;
 import com.g01.incident.model.vo.IncidentCreateResultVO;
 import com.g01.incident.model.vo.IncidentSummaryVO;
+import com.g01.incident.model.vo.TriageResultVO;
 import com.g01.incident.security.UserContext;
 import com.g01.incident.service.port.ActionPort;
 import com.g01.incident.service.port.AssessmentPort;
@@ -117,7 +118,7 @@ public class IncidentCommandService {
 
     /** #19 认领并定级：锁定最终等级与定级快照，并在同事务内回写评估采纳标记。 */
     @Transactional(rollbackFor = Exception.class)
-    public IncidentSummaryVO triage(long id, TriageRequest request) {
+    public TriageResultVO triage(long id, TriageRequest request) {
         UserContext.LoginUser me = UserContext.require();
         Incident incident = requireIncident(id);
         accessGuard.assertAnalystInScope(incident, me.userId());
@@ -154,7 +155,8 @@ public class IncidentCommandService {
             assessmentPort.markAdopted(reference.getId());
         }
         appendLog(id, from, IncidentStatus.TRIAGED, me.userId(), triageReason, LocalDateTime.now(clock));
-        return summaryOf(id);
+        // #19 需返回定级快照（含被引用的评估 ID 与改级理由），普通摘要不含这两项
+        return TriageResultVO.of(requireIncident(id));
     }
 
     /** #20 开始处置。 */

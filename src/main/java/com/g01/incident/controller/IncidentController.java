@@ -17,6 +17,7 @@ import com.g01.incident.model.vo.IncidentCreateResultVO;
 import com.g01.incident.model.vo.IncidentDetailVO;
 import com.g01.incident.model.vo.IncidentSummaryVO;
 import com.g01.incident.model.vo.TimelineEntryVO;
+import com.g01.incident.model.vo.TriageResultVO;
 import com.g01.incident.security.RequireRole;
 import com.g01.incident.service.ActionService;
 import com.g01.incident.service.IncidentCommandService;
@@ -92,8 +93,8 @@ public class IncidentController {
     /** #19 认领并定级。 */
     @PostMapping("/{id}/triage")
     @RequireRole(UserRole.ANALYST)
-    public Result<IncidentSummaryVO> triage(@PathVariable long id,
-                                            @Valid @RequestBody TriageRequest request) {
+    public Result<TriageResultVO> triage(@PathVariable long id,
+                                         @Valid @RequestBody TriageRequest request) {
         return Result.ok(commandService.triage(id, request));
     }
 
