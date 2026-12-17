@@ -39,6 +39,7 @@ export async function testAssessment({login,get,put,post,query}, state) {
     await post(preview,r,{...sample,title:'  '},40001)
     const calls = state.calls
     assert.equal((await post(preview,r,{...sample,description:'密码：example'})).engineType,'RULE_FALLBACK')
+    assert.equal((await post(preview,r,{...sample,description:'用户 student@example.org'})).engineType,'RULE_FALLBACK')
     assert.equal(state.calls,calls)
     for (const mode of ['missing','range','mismatch','invalid','error','timeout','ok']) {
         state.mode = mode
@@ -68,6 +69,20 @@ export async function testAssessment({login,get,put,post,query}, state) {
         state.mode='ok'
     }
     await stale
+    const pending = new Promise(resolve=>state.started=resolve)
+    state.mode='pause'
+    state.resume = new Promise(resolve=>release=resolve)
+    const lostRole = post(review,b,undefined,40301)
+    const analystId = (await get('auth/profile',b)).id
+    try {
+        await Promise.race([pending,lostRole.then(()=>assert.fail('未调用模型'))])
+        await put('users/'+analystId+'/role',m,{role:'REPORTER'})
+    } finally {
+        release()
+        state.mode='ok'
+    }
+    await lostRole
+    await put('users/'+analystId+'/role',m,{role:'ANALYST'})
     assert.equal((await get(path,m)).assessments.total,1)
     await put('assets/1',m,{status:0})
     await post(preview,r,sample,40001)

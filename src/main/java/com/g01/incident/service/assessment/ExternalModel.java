@@ -59,7 +59,7 @@ class ExternalModel {
         }
     }
 
-    Suggestion suggest(String title, String description, int criticality) {
+    Suggestion suggest(String title, String description, String category, int criticality) {
         if (client == null) return null;
         List<Rule> rules = catalog.rules(false);
         if (rules.stream().anyMatch(r -> SensitiveTextDetector.containsSensitive(r.severityName(), r.aiPromptHint()))) {
@@ -71,9 +71,11 @@ class ExternalModel {
                     impactScore 为 0 至 100 的整数，suggestedSeverity 必须与分数区间一致。
                     affectedScope、rootCauseGuess、mitigationSteps 为非空中文文本，分别最多 1000、1000、2000 字。
                     线索不足写待确认。分级规则如下
-                    """ + json.writeValueAsString(rules);
+                    """ + json.writeValueAsString(rules.stream().map(rule -> Map.of(
+                            "severity", rule.severityCode(), "min", rule.scoreMin(), "max", rule.scoreMax(),
+                            "hint", rule.aiPromptHint() == null ? "" : rule.aiPromptHint())).toList());
             String input = json.writeValueAsString(Map.of("title", title, "description", description,
-                    "criticality", criticality));
+                    "category", category, "criticality", criticality));
             var messages = List.of(Map.of("role", "system", "content", instruction),
                     Map.of("role", "user", "content", input));
             byte[] bytes = client.post().uri("/chat/completions").contentType(MediaType.APPLICATION_JSON)

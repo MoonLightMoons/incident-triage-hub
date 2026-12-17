@@ -55,8 +55,9 @@ public class RuleBasedAssessmentService implements AssessmentPort {
         if (!historical && !Integer.valueOf(1).equals(asset.getStatus())) {
             throw BusinessException.of(ErrorCode.PARAM_INVALID, "资产已停用");
         }
-        boolean sensitive = SensitiveTextDetector.containsSensitive(title, description);
-        var suggestion = sensitive ? null : model.suggest(title, description, criticality);
+        boolean sensitive = SensitiveTextDetector.containsSensitive(title, description)
+                || SensitiveTextDetector.containsSensitive(asset.getCategory(), null);
+        var suggestion = sensitive ? null : model.suggest(title, description, asset.getCategory(), criticality);
         if (suggestion != null && suggestion.severity().equals(
                 collaborationMapper.selectSeverityCodeByScore(suggestion.score()))) {
             return new AssessmentOutcome("LLM_API", suggestion.model(), suggestion.severity(), suggestion.score(),
