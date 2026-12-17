@@ -4,23 +4,13 @@
 
 ## 1. 工程与公共布局
 
-采用 Vue 3、TypeScript、Vite、Element Plus、Vue Router、Pinia、Axios 和 pnpm；初始化时固定 Node.js、pnpm 及依赖版本，提交锁文件。
+采用 Vue 3、TypeScript、Vite、Vue Router、Pinia、Axios、Lucide 图标和原生 CSS。使用 Node.js 24 和 pnpm 11，具体依赖见 [package.json](../frontend/package.json) 及锁文件。
 
-```text
-frontend/
-├── src/
-│   ├── api/           # 统一 HTTP 请求、分业务 API
-│   ├── types/         # 响应、分页及业务类型
-│   ├── router/        # 路由与登录、角色守卫
-│   ├── stores/        # 账号会话
-│   ├── layouts/       # 侧边导航、顶栏和内容区
-│   ├── components/    # 状态标签、等级标签等公共组件
-│   └── views/         # 登录、账号、主数据、工单及报表页面
-├── package.json
-└── pnpm-lock.yaml
-```
+海蓝色 `#0369A1` 用于主操作和选中状态，白色内容区配浅灰纯色底。全景模式使用顶部导航，工单队列与详情并排展示。专注模式收起队列，底部浮栏保留导航，通过左右方向键切换工单。切换布局保留当前工单，浏览器记住布局偏好。窄屏下队列横向滚动。
 
-以桌面浏览器为主，登录注册独立页面，业务页面共用侧边导航、身份栏、退出入口、统一状态及等级标签。
+- [路由和权限](../frontend/src/main.ts)、[页面框架](../frontend/src/App.vue)、[请求及会话](../frontend/src/api.ts) 供各角色共用。
+- [工作台](../frontend/src/Workbench.vue) 管理查询和选择，[详情](../frontend/src/TicketDetail.vue) 管理评估、时间轴和状态操作。
+- 登录和注册使用独立表单。登录后点击右上角头像可查看个人资料、改密和退出。
 
 ## 2. 页面与权限
 

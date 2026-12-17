@@ -2,7 +2,7 @@
 
 面向高校信息中心与企业 IT 运维团队的 Java Web 课设（T12）。支持事件上报、AI 辅助定级、处置、验证、归档与统计；外部模型不可用时使用本地规则。
 
-Java 21 后端已实现 [32 个接口](docs/api.md)，支持三类角色、双引擎评估和三张报表。前端待开发。查看[后端回归结果](docs/qa-report.md)。
+Java 21 后端已实现 [32 个接口](docs/api.md)，支持三类角色、双引擎评估和三张报表。[Vue 前端](docs/frontend.md) 提供全景与专注两种工单布局。查看[后端回归结果](docs/qa-report.md)。
 
 ## 文档
 
@@ -21,7 +21,7 @@ Java 21 后端已实现 [32 个接口](docs/api.md)，支持三类角色、双�
 
 当前可启动后端。已有七表库仅执行 `SOURCE sql/upgrade-admin-audit.sql;`，保留原数据。**仅空库或明确可重置的演示库可执行 schema.sql，脚本会删除已有表。**
 
-1. 安装 Java 21、Maven、MySQL 8.0.46 及工程指定 Node.js/pnpm。建立独立开发库，使用 MySQL 客户端执行 `SOURCE sql/schema.sql;`、`SOURCE sql/seed.sql;`。
+1. 安装 Java 21、Maven、MySQL 8.0.46 及Node.js 24、pnpm 11。建立独立开发库，使用 MySQL 客户端执行 `SOURCE sql/schema.sql;`、`SOURCE sql/seed.sql;`。
 2. 配置 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`JWT_SECRET`（见[配置约定](docs/backend.md#5-配置与打包)）。首次运行可不配置外部模型，在根目录运行：
 
    ```powershell
@@ -30,7 +30,7 @@ Java 21 后端已实现 [32 个接口](docs/api.md)，支持三类角色、双�
    java -jar target/incident-triage-hub.jar
    ```
 
-3. 确认 `GET /api/health` 为 UP。后端可通过 Knife4j 或 API 客户端独立验证。待 C 交付前端后，在另一终端运行：
+3. 确认 `GET /api/health` 为 UP。后端可通过 Knife4j 或 API 客户端独立验证。前端开发服务器将 `/api` 转发到本机 9001 端口。在另一终端执行以下命令。
 
    ```powershell
    cd frontend
@@ -38,7 +38,7 @@ Java 21 后端已实现 [32 个接口](docs/api.md)，支持三类角色、双�
    pnpm dev
    ```
 
-4. 打开 Vite 输出的地址（拟定默认 `http://localhost:5173`），登录三类演示账号完成[工单主线](docs/requirements.md#4-工单生命周期)。发布时前端执行 `pnpm build`，后端使用 prod，按[打包约定](docs/backend.md#5-配置与打包)部署。
+4. 打开 Vite 输出的地址（默认 `http://localhost:5173`），登录三类演示账号完成[工单主线](docs/requirements.md#4-工单生命周期)。发布时前端执行 `pnpm build`，后端使用 prod，按[打包约定](docs/backend.md#5-配置与打包)部署。
 
 ## 后端联调
 
