@@ -1,4 +1,4 @@
-﻿# 系统验收脚本（QA-10 ~ QA-18、QA-23：工单、评估与处置）
+# 系统验收脚本（QA-10 ~ QA-18、QA-23：工单、评估与处置）
 $ErrorActionPreference = 'Continue'
 $base = 'http://localhost:9001'
 $utf8 = New-Object Text.UTF8Encoding($false)
@@ -36,7 +36,14 @@ function Login($u, $p = 'Passw0rd!2026') {
     $r = Call 'POST' '/api/auth/login' $null @{ username = $u; password = $p }
     if ($r.Code -eq 200) { return $r.Data.accessToken } else { return $null }
 }
-function Sql($q) { return ((& $mysql -uincident_app -N -B incident_triage_dev -e $q 2>$null) | Out-String).Trim() }
+# 数据库隔离：默认使用 dev 库，可通过 QA_DB 指向独立验收库；
+# 指向 dev 库时必须显式设置 QA_ALLOW_DEV=1，避免误改开发数据。
+$Db = if ($env:QA_DB) { $env:QA_DB } else { 'incident_triage_dev' }
+if ($Db -eq 'incident_triage_dev' -and $env:QA_ALLOW_DEV -ne '1') {
+    Write-Host "[拒绝执行] 当前指向开发库 $Db。请设置 QA_DB 指向独立验收库，或显式设置 QA_ALLOW_DEV=1。" -ForegroundColor Red
+    exit 2
+}
+function Sql($q) { return ((& $mysql -uincident_app -N -B $Db -e $q 2>$null) | Out-String).Trim() }
 function Now { return [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ') }
 function NewIncident($token, $title, $assetId = 1) {
     $r = Call 'POST' '/api/incidents' $token @{ title = $title; description = '验收脚本创建的测试工单'; assetId = $assetId; occurredAt = (Now) }
@@ -182,7 +189,7 @@ $codes = @()
 foreach ($t in @($t1, $t2)) { $j = $t.Result.Content.ReadAsStringAsync().Result | ConvertFrom-Json; $codes += $j.code }
 $c1.Dispose(); $c2.Dispose()
 $okCount = ($codes | Where-Object { $_ -eq 200 }).Count
-$conflict = ($codes | Where-Object { $_ -eq 40903 -or $_ -eq 40901 }).Count
+$conflict = ($codes | Where-Object { $_ -eq 40903 }).Count
 Check 'QA-17' '并发认领仅一方成功' ($okCount -eq 1 -and $conflict -eq 1) "codes=$($codes -join ',')"
 $state7 = Sql "SELECT CONCAT(status,'/',version,'/',assignee_id) FROM biz_incident WHERE id=$id7;"
 Check 'QA-17' '失败方未残留（仅 1 处理人、版本 1）' ($state7 -match '^TRIAGED/1/\d+$') "state=$state7"
@@ -212,6 +219,24 @@ $actCount = @($items | Where-Object { $_.entryType -eq 'ACTION' -and $_.actionTy
 $statusCount = @($items | Where-Object { $_.entryType -eq 'STATUS' }).Count
 $hasAction = ($actCount -ge 1)
 Check 'QA-23' '时间轴合并了状态与处置两类条目' ($hasAction -and $statusCount -ge 4) "DIAGNOSE=$actCount STATUS=$statusCount"
+
+# 同刻排序断言：把 IN_PROGRESS 那条状态日志的时间改成与该处置记录完全相同，
+# 期望 ACTION 排在 STATUS 之前（ACT-02 的排序规则）。
+$actId = Sql "SELECT MIN(id) FROM biz_incident_action WHERE incident_id=$id8 AND action_type='DIAGNOSE';"
+Sql "UPDATE biz_incident_status_log SET created_at = (SELECT created_at FROM biz_incident_action WHERE id=$actId) WHERE incident_id=$id8 AND to_status='IN_PROGRESS';" | Out-Null
+$same = Call 'GET' "/api/incidents/$id8/timeline?size=50" $a1 $null
+$entries = @($same.Data.items)
+$ai = -1; $si = -1
+for ($k = 0; $k -lt $entries.Count; $k++) {
+    if ($entries[$k].entryType -eq 'ACTION' -and $entries[$k].id -eq [long]$actId) { $ai = $k }
+    if ($entries[$k].entryType -eq 'STATUS' -and $entries[$k].toStatus -eq 'IN_PROGRESS') { $si = $k }
+}
+Check 'QA-23' '同一时刻 ACTION 排在 STATUS 之前' ($ai -ge 0 -and $si -ge 0 -and $ai -lt $si) "ACTION@$ai STATUS@$si"
+$ascOk = $true
+for ($k = 1; $k -lt $entries.Count; $k++) {
+    if ([datetime]$entries[$k].createdAt -lt [datetime]$entries[$k-1].createdAt) { $ascOk = $false }
+}
+Check 'QA-23' '同类型条目按 ID 升序且整体时间不减' $ascOk "条数=$($entries.Count)"
 
 Write-Host "`n=== 清理测试工单 ===" -ForegroundColor Cyan
 foreach ($tid in $created) {

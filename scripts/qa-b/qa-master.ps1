@@ -5,6 +5,13 @@ $utf8 = New-Object Text.UTF8Encoding($false)
 $results = [System.Collections.Generic.List[object]]::new()
 $mysql = 'D:\MySQL\mysql-8.4.13-winx64\bin\mysql.exe'
 $env:MYSQL_PWD = 'Incident#2026'
+# 数据库隔离：默认使用 dev 库，可通过 QA_DB 指向独立验收库；
+# 指向 dev 库时必须显式设置 QA_ALLOW_DEV=1，避免误改开发数据。
+$Db = if ($env:QA_DB) { $env:QA_DB } else { 'incident_triage_dev' }
+if ($Db -eq 'incident_triage_dev' -and $env:QA_ALLOW_DEV -ne '1') {
+    Write-Host "[拒绝执行] 当前指向开发库 $Db。请设置 QA_DB 指向独立验收库，或显式设置 QA_ALLOW_DEV=1。" -ForegroundColor Red
+    exit 2
+}
 
 function Call($method, $path, $token, $obj) {
     $out = Join-Path $env:TEMP 'qa2-body.json'
@@ -35,7 +42,7 @@ function Login($u, $p = 'Passw0rd!2026') {
     if ($r.Code -eq 200) { return $r.Data.accessToken } else { return $null }
 }
 function Sql($q) {
-    $rows = & $mysql -uincident_app -N -B incident_triage_dev -e $q 2>$null
+    $rows = & $mysql -uincident_app -N -B $Db -e $q 2>$null
     return ($rows | Out-String).Trim()
 }
 

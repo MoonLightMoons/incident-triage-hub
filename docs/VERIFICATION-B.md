@@ -104,6 +104,8 @@
 | --- | --- | --- | --- |
 | D1 | 上报接口 `50000`，日志 `Parameter 'assessmentId' not found` | Mapper 标注 `@Param("id")`，XML 使用 `#{assessmentId}` | 统一为 `@Param("assessmentId")` |
 | D2 | 并发抢单失利方返回 `40901`，验收要求 `40903` | `conflict()` 先判状态不符，而成功者已把状态改为 `TRIAGED` | 先判"目标状态是否已达成" → 40903 |
+| D3 | `PENDING_VERIFY` 下再次 `start` 返回 `40903`「已被其他评估师认领」，应为 `40901` | `start` 只校验目标可达，而 `PENDING_VERIFY → IN_PROGRESS` 是打回的合法边；随后被冲突归因的"处理人非空"分支误判 | `start`/`verify` 增加必需起始状态校验；"已被他人认领"分支仅对认领生效 |
+| D4 | `#19` 响应缺 `referenceAssessmentId`、`triageReason` | 复用普通摘要 | 新增 `TriageResultVO` 返回定级快照 |
 
 两者都无法被编译期检查或纯单元测试发现，只在真库跑通链路时暴露。
 

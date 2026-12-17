@@ -45,7 +45,7 @@
 | QA-12 | 通过 | 未来时间、空白描述 `40001`；补充描述版本 +1；旧版本 `40903`；认领后补充 `40901` |
 | QA-13 | 通过 | 打回缺原因 `40001`；合法打回回到 `IN_PROGRESS`、`resolved_at` 为空、处理人与等级不变；第二轮通过；时间轴含两轮提请与打回记录 |
 | QA-14 | 通过 | 撤回/驳回缺原因 `40001`；终态正确并退出待分诊池；时间轴可查原因（原因字段非空）；对终态继续流转被拒 |
-| QA-15 | 通过 | R2 读 R1 单、A2 操作 A1 单 `40302`；管理员代验 `40301`；跳步 `40901`；被拦截后版本未变 |
+| QA-15 | 通过 | R2 读 R1 单、A2 操作 A1 单 `40302`；管理员代验 `40301`；跳步 `40901`；被拦截后版本未变。**补充跳步三种情形**：`PENDING_VERIFY` 下 `start`、`IN_PROGRESS` 下重复 `start`、`IN_PROGRESS` 下提前 `verify` 均返回 `40901` 且无状态日志写入（修复前第三种曾误报 `40903`，见下"联调修复记录"） |
 | QA-16 | 通过 | 顺序同分钟重复 `40902`；**并发 5 轮（两请求同时提交同一标题）：每轮恰好 1 个 200 + 1 个 `40902`**；跨分钟可新建 |
 | QA-17 | 通过 | 双评估师并发认领：仅一方成功、失利方 **`40903`**、零残留；**认领 vs 撤回：认领 200 / 撤回 `40901`；认领 vs 驳回：驳回 200 / 认领 `40901`**，均仅一方成功 |
 | QA-18 | 通过 | **定向注入状态日志写入失败**：上报返回 `50000`，工单/评估/日志行数不变；提请验证返回 `50000`，工单保持 `IN_PROGRESS`、版本 2、无 REPAIR 记录 |
@@ -81,6 +81,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\qa-b\qa-master.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\qa-b\qa-incidents.ps1
 ```
 
-三份脚本共执行 94 项检查；故障注入类用例（QA-05/07/08/18）与环境相关的并发用例（QA-16/17）以本文记录的手工步骤执行。
+三份脚本共执行 96 项检查；故障注入类用例（QA-05/07/08/18）以本文记录的手工步骤执行，并发类用例（QA-16/17）由脚本与手工步骤共同覆盖。
 
-**已知限制**：脚本当前直接对 `incident_triage_dev` 操作，尚未切换到独立验收库；建议后续按评审意见改为独立数据库并加异常清理保护。
+**数据库隔离**：脚本通过 `QA_DB` 指定目标库，默认仍是 `incident_triage_dev`；当目标是开发库且未设置 `QA_ALLOW_DEV=1` 时脚本**拒绝执行**（退出码 2），避免误改开发数据。真正的独立验收库需要数据库管理员创建并授权：
+
+```sql
+CREATE DATABASE incident_triage_qa DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+GRANT ALL PRIVILEGES ON incident_triage_qa.* TO 'incident_app'@'localhost';
+```
+
+授权后设置 `QA_DB=incident_triage_qa` 并让应用指向同一库即可完成隔离。
+
+## 联调修复记录（2026-12-17）
+
+| 编号 | 现象 | 根因 | 修复 |
+| --- | --- | --- | --- |
+| D3 | `PENDING_VERIFY` 状态下再次 `start` 返回 `40903`「已被其他评估师认领」，应为 `40901` | `start` 只校验"目标状态可达"，而 `PENDING_VERIFY → IN_PROGRESS` 是"复测打回"的合法边，于是通过前置校验；随后撞上条件更新里的 `status='TRIAGED'`，又被冲突归因里"处理人非空"的分支误判为抢单失利 | ① `start` 与 `verify` 增加**必需起始状态**校验（`TRIAGED` / `PENDING_VERIFY`）；② 冲突归因里的"已被他人认领"分支仅对 `TRIAGED`（认领动作）生效 |
+| D4 | `#19` 认领定级响应缺少 `referenceAssessmentId` 与 `triageReason` | 直接复用普通摘要 | 新增 `TriageResultVO`，返回摘要 + 定级快照 |

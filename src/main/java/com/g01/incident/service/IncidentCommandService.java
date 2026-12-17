@@ -167,6 +167,12 @@ public class IncidentCommandService {
         accessGuard.assertCurrentAssignee(incident, me.userId());
 
         IncidentStatus from = IncidentAccessGuard.statusOf(incident);
+        // "开始处置"只能从 TRIAGED 发起。仅用 assertCanTransit 不够：
+        // PENDING_VERIFY → IN_PROGRESS 是"复测打回"的合法边，会让待验证工单误入本接口。
+        if (from != IncidentStatus.TRIAGED) {
+            throw BusinessException.of(ErrorCode.STATUS_CONFLICT,
+                    "工单当前状态为 " + from + "，只有待处置（TRIAGED）的工单可以开始处置");
+        }
         IncidentStateMachine.assertCanTransit(from, IncidentStatus.IN_PROGRESS);
 
         LocalDateTime now = LocalDateTime.now(clock);
@@ -219,6 +225,11 @@ public class IncidentCommandService {
         boolean passed = Boolean.TRUE.equals(request.passed());
         IncidentStatus from = IncidentAccessGuard.statusOf(incident);
         IncidentStatus target = passed ? IncidentStatus.RESOLVED : IncidentStatus.IN_PROGRESS;
+        // 复测只能从 PENDING_VERIFY 发起；同理避免 IN_PROGRESS → IN_PROGRESS 这类自环走进冲突归因
+        if (from != IncidentStatus.PENDING_VERIFY) {
+            throw BusinessException.of(ErrorCode.STATUS_CONFLICT,
+                    "工单当前状态为 " + from + "，只有待验证（PENDING_VERIFY）的工单可以提交复测结论");
+        }
         IncidentStateMachine.assertCanTransit(from, target);
 
         String reason = trimToNull(request.reason());
@@ -352,7 +363,9 @@ public class IncidentCommandService {
             return BusinessException.of(ErrorCode.STATUS_CONFLICT,
                     "工单已由 " + expectedFrom + " 流转至 " + current + "，请刷新后重试");
         }
-        if (latest.getAssigneeId() != null) {
+        // 只有"认领"才存在抢占语义；其他流转的处理人本来就非空，
+        // 若不加 target 判断，会把状态不符误报成"已被他人认领"（见验收 QA 的跳步场景）。
+        if (target == IncidentStatus.TRIAGED && latest.getAssigneeId() != null) {
             return BusinessException.of(ErrorCode.VERSION_CONFLICT,
                     "该工单已被其他评估师认领，请刷新待分诊列表");
         }
