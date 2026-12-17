@@ -2,7 +2,7 @@
 
 面向高校信息中心与企业 IT 运维团队的 Java Web 课设（T12）。支持事件上报、AI 辅助定级、处置、验证、归档与统计；外部模型不可用时使用本地规则。
 
-本分支已合入 A 的 API 01–14 和 B 的工单实现，见 [A 阶段验收记录](docs/foundation.md)及 [B 原始验收记录](docs/VERIFICATION-B.md)。技术栈为 Java 21、Spring Boot、MyBatis-Plus、MySQL、Maven，配套 Vue 3 + TypeScript 前端。规划 3 类角色、7 张业务表、1 张管理审计表、32 个接口。
+Java 21 后端已实现 [32 个接口](docs/api.md)，支持三类角色、双引擎评估和三张报表。前端待开发。查看[后端回归结果](docs/qa-report.md)。
 
 ## 文档
 
@@ -39,6 +39,12 @@
    ```
 
 4. 打开 Vite 输出的地址（拟定默认 `http://localhost:5173`），登录三类演示账号完成[工单主线](docs/requirements.md#4-工单生命周期)。发布时前端执行 `pnpm build`，后端使用 prod，按[打包约定](docs/backend.md#5-配置与打包)部署。
+
+## 后端联调
+
+未配置模型时使用本地规则。启用获准的外部模型时，通过环境变量设置 `AI_BASE_URL`（含版本路径，例如 `https://example.org/v1`）、`AI_API_KEY` 和 `AI_MODEL`。应用追加 `/chat/completions`，不要重复填写。连接和读取超时默认分别为 2000、5000 毫秒。外部服务使用 HTTPS，回环地址支持 HTTP 模拟。
+
+在项目根目录执行 `mvn clean verify` 后运行 `node scripts/qa-a.mjs --docker`，需要 Docker、Node.js 24 及空闲端口 33872、19327。脚本创建独立 MySQL 8.0.46 容器和本地模型模拟服务，结束时删除该测试容器。也可传入本机 MySQL 的 bin 目录代替 `--docker`。
 
 ## 快速开始（本地开发）
 
