@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  工单主表 SQL（成员 B 主责）。
+
+  设计要点：
+  1. 所有状态流转都是「条件更新」：WHERE 同时匹配 id、前置 status、归属条件与 version。
+     受影响行数为 0 时不重试，交给服务层用 selectForUpdate 做当前读判定 40901 / 40903。
+  2. 列表查询把「角色可见范围」放在最前面注入，再叠加客户端过滤条件，
+     最后由 MyBatis-Plus 分页插件追加 LIMIT —— 保证过滤先于分页生效。
+  3. 详情一条 LEFT JOIN 取全，不允许逐行回表取资产名与人名（N+1）。
+-->
+<mapper namespace="com.g01.incident.mapper.IncidentMapper">
+
+    <!-- 冲突判定专用当前读：绕过 RR 快照，直接读最新已提交版本并加行锁 -->
+    <select id="selectForUpdate" resultType="com.g01.incident.model.entity.Incident">
+        SELECT *
+        FROM biz_incident
+        WHERE id = #{id}
+        FOR UPDATE
+    </select>
+
+    <select id="selectDetail" resultType="com.g01.incident.model.vo.IncidentDetailRow">
+        SELECT i.id                        AS id,
+               i.incident_no               AS incidentNo,
+               i.title                     AS title,
+               i.description               AS description,
+               i.status                    AS status,
+               i.asset_id                  AS assetId,
+               a.asset_code                AS assetCode,
+               a.asset_name                AS assetName,
+               a.category                  AS assetCategory,
+               a.criticality               AS assetCriticality,
+               a.sla_response_min          AS assetSlaResponseMin,
+               i.reporter_id               AS reporterId,
+               r.real_name                 AS reporterName,
+               i.assignee_id               AS assigneeId,
+               g.real_name                 AS assigneeName,
+               i.ai_severity               AS aiSeverity,
+               i.impact_score              AS impactScore,
+               i.final_severity            AS finalSeverity,
+               i.reference_assessment_id   AS referenceAssessmentId,
+               i.triage_reason             AS triageReason,
+               i.occurred_at               AS occurredAt,
+               i.created_at                AS createdAt,
+               i.resolved_at               AS resolvedAt,
+               i.version                   AS version
+        FROM biz_incident i
+                 LEFT JOIN biz_asset a ON a.id = i.asset_id
+                 LEFT JOIN sys_user r ON r.id = i.reporter_id
+                 LEFT JOIN sys_user g ON g.id = i.assignee_id
+        WHERE i.id = #{id}
+    </select>
+
+    <select id="selectPage" resultType="com.g01.incident.model.vo.IncidentSummaryVO">
+        SELECT i.id               AS id,
+               i.incident_no      AS incidentNo,
+               i.title            AS title,
+               i.status           AS status,
+               i.asset_id         AS assetId,
+               i.reporter_id      AS reporterId,
+               i.assignee_id      AS assigneeId,
+               i.ai_severity      AS aiSeverity,
+               i.impact_score     AS impactScore,
+               i.final_severity   AS finalSeverity,
+               i.occurred_at      AS occurredAt,
+               i.created_at       AS createdAt,
+               i.resolved_at      AS resolvedAt,
+               i.version          AS version
+        FROM biz_incident i
+        <where>
+            <choose>
+                <when test="role == 'ADMIN'">
+                    1 = 1
+                </when>
+                <when test="role == 'REPORTER'">
+                    i.reporter_id = #{userId}
+                </when>
+                <otherwise>
+                    (i.assignee_id = #{userId}
+                     OR (i.status = 'PENDING_TRIAGE' AND i.assignee_id IS NULL))
+                </otherwise>
+            </choose>
+            <if test="incidentNo != null and incidentNo != ''">
+                AND i.incident_no = #{incidentNo}
+            </if>
+            <if test="title != null and title != ''">
+                AND i.title LIKE CONCAT('%', #{title}, '%')
+            </if>
+            <if test="status != null and status != ''">
+                AND i.status = #{status}
+            </if>
+            <if test="finalSeverity != null and finalSeverity != ''">
+                AND i.final_severity = #{finalSeverity}
+            </if>
+            <if test="assetId != null">
+                AND i.asset_id = #{assetId}
+            </if>
+            <if test="createdFrom != null">
+                AND i.created_at &gt;= #{createdFrom}
+            </if>
+            <if test="createdTo != null">
+                AND i.created_at &lt; #{createdTo}
+            </if>
+        </where>
+        ORDER BY i.created_at DESC, i.id DESC
+    </select>
+
+    <!-- #18 补充描述：仅原上报人、PENDING_TRIAGE、版本号匹配时才更新 -->
+    <update id="updateDescription">
+        UPDATE biz_incident
+        SET description = #{description},
+            version     = version + 1,
+            updated_at  = #{updatedAt}
+        WHERE id = #{id}
+          AND status = 'PENDING_TRIAGE'
+          AND reporter_id = #{reporterId}
+          AND version = #{version}
+    </update>
+
+    <!-- #19 认领并定级：assignee_id IS NULL 是防抢单的硬条件 -->
+    <update id="triage">
+        UPDATE biz_incident
+        SET assignee_id             = #{assigneeId},
+            final_severity          = #{finalSeverity},
+            reference_assessment_id = #{referenceAssessmentId},
+            triage_reason           = #{triageReason},
+            ai_severity             = #{aiSeverity},
+            impact_score            = #{impactScore},
+            status                  = 'TRIAGED',
+            version                 = version + 1,
+            updated_at              = #{updatedAt}
+        WHERE id = #{id}
+          AND status = 'PENDING_TRIAGE'
+          AND assignee_id IS NULL
+          AND version = #{version}
+    </update>
+
+    <!-- #20 开始处置 -->
+    <update id="start">
+        UPDATE biz_incident
+        SET status     = 'IN_PROGRESS',
+            version    = version + 1,
+            updated_at = #{updatedAt}
+        WHERE id = #{id}
+          AND status = 'TRIAGED'
+          AND assignee_id = #{assigneeId}
+          AND version = #{version}
+    </update>
+
+    <!-- #21 提请验证 -->
+    <update id="submitVerify">
+        UPDATE biz_incident
+        SET status     = 'PENDING_VERIFY',
+            version    = version + 1,
+            updated_at = #{updatedAt}
+        WHERE id = #{id}
+          AND status = 'IN_PROGRESS'
+          AND assignee_id = #{assigneeId}
+          AND version = #{version}
+    </update>
+
+    <!-- #22 复测通过：resolved_at 只在这一条路径写入 -->
+    <update id="verifyPass">
+        UPDATE biz_incident
+        SET status      = 'RESOLVED',
+            resolved_at = #{resolvedAt},
+            version     = version + 1,
+            updated_at  = #{resolvedAt}
+        WHERE id = #{id}
+          AND status = 'PENDING_VERIFY'
+          AND reporter_id = #{reporterId}
+          AND version = #{version}
+    </update>
+
+    <!-- #22 复测未通过：退回 IN_PROGRESS，resolved_at 必须保持 NULL -->
+    <update id="verifyReject">
+        UPDATE biz_incident
+        SET status     = 'IN_PROGRESS',
+            version    = version + 1,
+            updated_at = #{updatedAt}
+        WHERE id = #{id}
+          AND status = 'PENDING_VERIFY'
+          AND reporter_id = #{reporterId}
+          AND version = #{version}
+    </update>
+
+    <!-- #23 驳回：仅未认领的待分诊工单 -->
+    <update id="reject">
+        UPDATE biz_incident
+        SET status     = 'REJECTED',
+            version    = version + 1,
+            updated_at = #{updatedAt}
+        WHERE id = #{id}
+          AND status = 'PENDING_TRIAGE'
+          AND assignee_id IS NULL
+          AND version = #{version}
+    </update>
+
+    <!-- #24 撤回：原上报人本人、未认领 -->
+    <update id="cancel">
+        UPDATE biz_incident
+        SET status     = 'CANCELLED',
+            version    = version + 1,
+            updated_at = #{updatedAt}
+        WHERE id = #{id}
+          AND status = 'PENDING_TRIAGE'
+          AND assignee_id IS NULL
+          AND reporter_id = #{reporterId}
+          AND version = #{version}
+    </update>
+
+    <!-- #25 归档：不修改 resolved_at -->
+    <update id="close">
+        UPDATE biz_incident
+        SET status     = 'CLOSED',
+            version    = version + 1,
+            updated_at = #{updatedAt}
+        WHERE id = #{id}
+          AND status = 'RESOLVED'
+          AND version = #{version}
+    </update>
+
+</mapper>

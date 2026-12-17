@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  跨模块引用 SQL（成员 B 维护，见 CollaborationMapper 的说明）。
+
+  评估记录与处置记录属于成员 C 的主责表：这里只在 B 的主线事务中做「最小的临时读写」，
+  等 C 提供 AssessmentPort / ActionPort 的正式实现后，可整体删除本文件中第 4 节之后的内容。
+-->
+<mapper namespace="com.g01.incident.mapper.CollaborationMapper">
+
+    <!-- ============ 1. 资产（成员 A）：只读 ============ -->
+
+    <select id="selectAssetById" resultType="com.g01.incident.model.row.AssetRow">
+        SELECT id,
+               asset_code        AS assetCode,
+               asset_name        AS assetName,
+               category          AS category,
+               criticality       AS criticality,
+               sla_response_min  AS slaResponseMin,
+               status            AS status
+        FROM biz_asset
+        WHERE id = #{id}
+    </select>
+
+    <!-- 事务内共享锁：上报途中若管理员并发停用该资产，本次上报将等待其提交后按最新状态判定 -->
+    <select id="selectAssetForShare" resultType="com.g01.incident.model.row.AssetRow">
+        SELECT id,
+               asset_code        AS assetCode,
+               asset_name        AS assetName,
+               category          AS category,
+               criticality       AS criticality,
+               sla_response_min  AS slaResponseMin,
+               status            AS status
+        FROM biz_asset
+        WHERE id = #{id}
+        FOR SHARE
+    </select>
+
+    <!-- ============ 2. 分级规则字典（成员 A）：只读 ============ -->
+
+    <select id="selectSeverityCodeByScore" resultType="java.lang.String">
+        SELECT severity_code
+        FROM biz_severity_rule
+        WHERE score_min &lt;= #{score}
+          AND score_max &gt;= #{score}
+        ORDER BY score_min DESC
+        LIMIT 1
+    </select>
+
+    <!-- ============ 3. 评估记录（成员 C）：临时读写 ============ -->
+
+    <insert id="insertAssessment" useGeneratedKeys="true" keyProperty="id"
+            parameterType="com.g01.incident.model.row.AssessmentInsertRow">
+        INSERT INTO biz_ai_assessment (incident_id, engine_type, model_name, suggested_severity,
+                                       impact_score, affected_scope, root_cause_guess,
+                                       mitigation_steps, is_adopted, latency_ms, created_at)
+        VALUES (#{incidentId}, #{engineType}, #{modelName}, #{suggestedSeverity},
+                #{impactScore}, #{affectedScope}, #{rootCauseGuess},
+                #{mitigationSteps}, #{adopted}, #{latencyMs}, #{createdAt})
+    </insert>
+
+    <sql id="assessmentColumns">
+        a.id                 AS id,
+        a.incident_id        AS incidentId,
+        a.engine_type        AS engineType,
+        a.model_name         AS modelName,
+        a.suggested_severity AS suggestedSeverity,
+        a.impact_score       AS impactScore,
+        a.affected_scope     AS affectedScope,
+        a.root_cause_guess   AS rootCauseGuess,
+        a.mitigation_steps   AS mitigationSteps,
+        a.is_adopted         AS adopted,
+        a.latency_ms         AS latencyMs,
+        a.created_at         AS createdAt
+    </sql>
+
+    <select id="selectAssessmentById" resultType="com.g01.incident.model.vo.AssessmentVO">
+        SELECT <include refid="assessmentColumns"/>
+        FROM biz_ai_assessment a
+        WHERE a.id = #{assessmentId}
+    </select>
+
+    <select id="selectFirstAssessment" resultType="com.g01.incident.model.vo.AssessmentVO">
+        SELECT <include refid="assessmentColumns"/>
+        FROM biz_ai_assessment a
+        WHERE a.incident_id = #{incidentId}
+        ORDER BY a.created_at ASC, a.id ASC
+        LIMIT 1
+    </select>
+
+    <select id="selectAssessments" resultType="com.g01.incident.model.vo.AssessmentVO">
+        SELECT <include refid="assessmentColumns"/>
+        FROM biz_ai_assessment a
+        WHERE a.incident_id = #{incidentId}
+        ORDER BY a.created_at DESC, a.id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countAssessments" resultType="long">
+        SELECT COUNT(*)
+        FROM biz_ai_assessment
+        WHERE incident_id = #{incidentId}
+    </select>
+
+    <update id="markAssessmentAdopted">
+        UPDATE biz_ai_assessment
+        SET is_adopted = 1
+        WHERE id = #{assessmentId}
+    </update>
+
+    <!-- ============ 4. 处置记录（成员 C）：临时写入 ============ -->
+
+    <insert id="insertAction" useGeneratedKeys="true" keyProperty="id"
+            parameterType="com.g01.incident.model.row.ActionInsertRow">
+        INSERT INTO biz_incident_action (incident_id, operator_id, action_type, action_detail,
+                                         cost_minutes, verify_method, expected_result, created_at)
+        VALUES (#{incidentId}, #{operatorId}, #{actionType}, #{actionDetail},
+                #{costMinutes}, #{verifyMethod}, #{expectedResult}, #{createdAt})
+    </insert>
+
+    <select id="selectActionById" resultType="com.g01.incident.model.vo.ActionVO">
+        SELECT a.id             AS id,
+               a.incident_id    AS incidentId,
+               a.operator_id    AS operatorId,
+               u.real_name      AS operatorName,
+               a.action_type    AS actionType,
+               a.action_detail  AS actionDetail,
+               a.cost_minutes   AS costMinutes,
+               a.verify_method  AS verifyMethod,
+               a.expected_result AS expectedResult,
+               a.created_at     AS createdAt
+        FROM biz_incident_action a
+                 LEFT JOIN sys_user u ON u.id = a.operator_id
+        WHERE a.id = #{actionId}
+    </select>
+
+</mapper>

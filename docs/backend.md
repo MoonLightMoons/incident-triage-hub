@@ -75,6 +75,6 @@ B 先实现本地规则及首次评估，C 在同一评估入口扩展外部模�
 | `JWT_SECRET, JWT_EXPIRE_HOURS` | 至少 32 字节随机密钥 Base64 编码，有效期建议 8 小时。 |
 | `AI_BASE_URL, AI_API_KEY, AI_MODEL` | 配齐且获准后启用，缺项走本地规则。 |
 | `AI_CONNECT_TIMEOUT_MS, AI_READ_TIMEOUT_MS` | 正整数毫秒，建议 2000、5000。 |
-| `SPRING_PROFILES_ACTIVE, SERVER_PORT` | dev 启用 Knife4j，prod 关闭调试页和详细 SQL 日志；默认端口 8080。 |
+| `SPRING_PROFILES_ACTIVE, SERVER_PORT` | dev 启用 Knife4j，prod 关闭调试页和详细 SQL 日志；dev 默认 9001，prod 默认 8080。 |
 
 健康检查执行轻量数据库探活，Maven 打包 `target/incident-triage-hub.jar`，配置只提交占位值。Vite 开发代理 `/api` 至后端；生产静态托管 `frontend/dist/`，`/api` 转发后端，页面路由回退至 `index.html`。密钥仅在后端配置。

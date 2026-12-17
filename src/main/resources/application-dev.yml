@@ -1,0 +1,28 @@
+# Windows 本机 8080 常被动系统保留端口段占用（绑定报 WSAEACCES 10013），
+# 开发环境默认改用 9001；仍可通过 SERVER_PORT 覆盖。
+server:
+  port: ${SERVER_PORT:9001}
+
+logging:
+  level:
+    root: info
+    com.g01.incident: debug
+    # 避免输出账号摘要及 SQL 绑定参数
+    com.g01.incident.mapper: info
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+knife4j:
+  enable: true
+  production: false
+  setting:
+    language: zh_cn
+
+app:
+  jwt:
+    # 仅供本地开发使用的占位密钥（Base64 解码后 46 字节）；生产环境改用 JWT_SECRET 注入
+    secret: ${JWT_SECRET:ZGV2LW9ubHktc2VjcmV0LWtleS1tdXN0LWJlLWF0LWxlYXN0LTMyLWJ5dGVzIQ==}

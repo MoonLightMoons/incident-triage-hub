@@ -1,0 +1,58 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: incident-triage-hub
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  main:
+    banner-mode: off
+  datasource:
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/incident_triage_dev?serverTimezone=UTC&useSSL=false&characterEncoding=utf8&allowPublicKeyRetrieval=true}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      pool-name: incident-hikari
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 3000
+      validation-timeout: 2000
+  jackson:
+    time-zone: UTC
+    deserialization:
+      # 严格拒绝未在契约中声明的多余 JSON 字段（验收 QA-02 依赖此配置）
+      fail-on-unknown-properties: true
+      fail-on-numbers-for-enums: true
+      accept-float-as-int: false
+    mapper:
+      allow-coercion-of-scalars: false
+    serialization:
+      write-dates-as-timestamps: false
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+      # 说明：此处仅为将来引入 del_flag 时预留取值。当前 8 张表均无 del_flag 列，
+      # 且未配置 logic-delete-field，因此 MyBatis-Plus 逻辑删除不会生效。
+      # 删除类业务一律使用 status = 0 的停用语义（受外键约束，禁止物理删除）。
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+app:
+  jwt:
+    # 生产环境必须由环境变量注入高熵 Base64 密钥（解码后 >= 32 字节），未注入则启动失败
+    secret: ${JWT_SECRET:}
+    expire-hours: ${JWT_EXPIRE_HOURS:8}
+  security:
+    # 免认证路径（与 API 契约 §1 一致：健康检查、注册、登录）
+    white-list:
+      - /api/health
+      - /api/auth/register
+      - /api/auth/login
