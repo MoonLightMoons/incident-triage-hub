@@ -3,6 +3,7 @@
 
 $results = [System.Collections.Generic.List[object]]::new()
 $script:AssetId = $null
+$script:AssetCode = $null
 $ruleSnapshot = $null
 
 function Check($id, $desc, $ok, $actual) {
@@ -15,9 +16,10 @@ function Check($id, $desc, $ok, $actual) {
 
 # 只清理本轮创建的资产及其审计记录；分级规则在正常路径末尾恢复，异常时也尝试恢复
 function Clear-MasterData {
-    if ($script:AssetId) {
-        Sql "DELETE FROM sys_admin_audit_log WHERE target_type='ASSET' AND target_id=$($script:AssetId);" | Out-Null
-        Sql "DELETE FROM biz_asset WHERE id=$($script:AssetId);" | Out-Null
+    if ($script:AssetId -and $script:AssetCode) {
+        SqlSafe "DELETE FROM sys_admin_audit_log WHERE target_type='ASSET' AND target_id=$($script:AssetId);" | Out-Null
+        # ID 与本轮生成的资产编码同时匹配才删除
+        SqlSafe "DELETE FROM biz_asset WHERE id=$($script:AssetId) AND asset_code='$($script:AssetCode)';" | Out-Null
         Write-Host ("  已清理测试资产 #$($script:AssetId)") -ForegroundColor DarkGray
     }
     if ($ruleSnapshot) {
@@ -27,7 +29,7 @@ function Clear-MasterData {
             @{ severityCode = 'P2'; scoreMin = 40; scoreMax = 64 },
             @{ severityCode = 'P3'; scoreMin = 0; scoreMax = 39 }
         )
-        $firstId = Sql "SELECT id FROM biz_severity_rule ORDER BY severity_code LIMIT 1;"
+        $firstId = SqlSafe "SELECT id FROM biz_severity_rule ORDER BY severity_code LIMIT 1;"
         $null = Call 'PUT' "/api/severity-rules/$firstId" $m1 @{ scoreBands = $bands }
     }
     Clear-TestData
@@ -40,13 +42,14 @@ trap {
 }
 
 $m1 = Login 'm1'; $r1 = Login 'r1'
-Assert-AppDbAligned $r1
+Assert-AppDbAligned $m1
 $code = "$RunId-AS"
 
 Write-Host "`n=== QA-07 资产管理 ===" -ForegroundColor Cyan
 $create = Call 'POST' '/api/assets' $m1 @{ assetCode = $code; assetName = '验收测试资产'; category = '测试'; criticality = 3; slaResponseMin = 30 }
 Check 'QA-07' '管理员新增资产成功' ($create.Code -eq 200 -and $create.Data.assetCode -eq $code) "code=$($create.Code) id=$($create.Data.id)"
 $script:AssetId = [long]$create.Data.id
+$script:AssetCode = $code
 $dupCode = Call 'POST' '/api/assets' $m1 @{ assetCode = $code; assetName = '重复编码'; category = '测试'; criticality = 3; slaResponseMin = 30 }
 Check 'QA-07' '重复资产编码返回 40904' ($dupCode.Code -eq 40904) "code=$($dupCode.Code)"
 Check 'QA-07' '非管理员新增资产返回 40301' ((Call 'POST' '/api/assets' $r1 @{ assetCode = "$code-X"; assetName = '越权'; category = '测试'; criticality = 3; slaResponseMin = 30 }).Code -eq 40301) '40301'

@@ -4,6 +4,7 @@
 $results = [System.Collections.Generic.List[object]]::new()
 $script:TestUserId = $null
 $script:TestUsername = $null
+$script:Aligned = $false
 
 function Check($id, $desc, $ok, $actual) {
     $state = if ($ok) { 'PASS' } else { 'FAIL' }
@@ -14,9 +15,15 @@ function Check($id, $desc, $ok, $actual) {
 }
 
 function Clear-AccountData {
-    if ($script:TestUserId) {
-        Sql "DELETE FROM sys_admin_audit_log WHERE target_type='USER' AND target_id=$($script:TestUserId);" | Out-Null
-        Sql "DELETE FROM sys_user WHERE id=$($script:TestUserId);" | Out-Null
+    # 一致性校验未通过时，库里的同 ID 记录可能属于别的库，禁止按 HTTP 返回的 ID 删除
+    if (-not $script:Aligned) {
+        Write-Host "  [跳过清理] 应用与数据库一致性未通过，禁止按 HTTP 返回 ID 删库" -ForegroundColor Yellow
+        return
+    }
+    if ($script:TestUserId -and $script:TestUsername) {
+        SqlSafe "DELETE FROM sys_admin_audit_log WHERE target_type='USER' AND target_id=$($script:TestUserId);" | Out-Null
+        # ID 与本轮完整用户名同时匹配才删除
+        SqlSafe "DELETE FROM sys_user WHERE id=$($script:TestUserId) AND username='$($script:TestUsername)';" | Out-Null
         Write-Host ("  已清理测试账号 #$($script:TestUserId)") -ForegroundColor DarkGray
     }
     Clear-TestData
@@ -28,6 +35,11 @@ trap {
     Clear-AccountData
     exit 1
 }
+
+# 先完成身份与"应用—数据库同库"校验，之后才允许任何写操作
+$r1 = Login 'r1'; $a1 = Login 'a1'; $m1 = Login 'm1'
+Assert-AppDbAligned $m1
+$script:Aligned = $true
 
 Write-Host "=== QA-01 健康检查 ===" -ForegroundColor Cyan
 $h = Call 'GET' '/api/health' $null $null
@@ -46,9 +58,7 @@ $extra = Call 'POST' '/api/auth/register' $null @{ username = "$script:TestUsern
 Check 'QA-02' '额外 role 字段返回 40001' ($extra.Code -eq 40001) "code=$($extra.Code)"
 
 Write-Host "`n=== QA-03 登录与令牌 ===" -ForegroundColor Cyan
-$r1 = Login 'r1'; $a1 = Login 'a1'; $m1 = Login 'm1'
 Check 'QA-03' '合法账号可登录并取得令牌' ($null -ne $r1 -and $r1.Length -gt 50) "token_len=$($r1.Length)"
-Assert-AppDbAligned $r1
 Check 'QA-03' '密码错误返回 40101' ((Call 'POST' '/api/auth/login' $null @{ username = 'r1'; password = 'wrong' }).Code -eq 40101) '40101'
 Check 'QA-03' '缺少令牌返回 40101' ((Call 'GET' '/api/auth/profile' $null $null).Code -eq 40101) '40101'
 Check 'QA-03' '无效令牌返回 40101' ((Call 'GET' '/api/auth/profile' 'not-a-jwt' $null).Code -eq 40101) '40101'

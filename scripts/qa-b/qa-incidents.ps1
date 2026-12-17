@@ -20,7 +20,7 @@ trap {
 }
 
 $r1 = Login 'r1'; $r2 = Login 'r2'; $a1 = Login 'a1'; $a2 = Login 'a2'; $m = Login 'm1'
-Assert-AppDbAligned $r1
+Assert-AppDbAligned $m
 
 Write-Host "`n=== QA-10 标准主线 ===" -ForegroundColor Cyan
 $inc = New-TestIncident $r1 'QA10-主线'
@@ -169,22 +169,45 @@ $state7 = Sql "SELECT CONCAT(status,'/',version) FROM biz_incident WHERE id=$id7
 Check 'QA-17' '失败方未残留（版本 1、仅一个处理人）' ($state7 -eq 'TRIAGED/1') "state=$state7"
 
 Write-Host "`n=== QA-18 事务回滚（定向注入：状态日志表不可写）===" -ForegroundColor Cyan
-$before = Sql "SELECT CONCAT((SELECT COUNT(*) FROM biz_incident),'/',(SELECT COUNT(*) FROM biz_ai_assessment),'/',(SELECT COUNT(*) FROM biz_incident_status_log));"
-Sql "RENAME TABLE biz_incident_status_log TO biz_incident_status_log_halt;" | Out-Null
-$injectCreate = Call 'POST' '/api/incidents' $r1 @{ title = "$RunId 注入-上报"; description = '整体回滚'; assetId = 1; occurredAt = (NowUtc) }
-Sql "RENAME TABLE biz_incident_status_log_halt TO biz_incident_status_log;" | Out-Null
-$after = Sql "SELECT CONCAT((SELECT COUNT(*) FROM biz_incident),'/',(SELECT COUNT(*) FROM biz_ai_assessment),'/',(SELECT COUNT(*) FROM biz_incident_status_log));"
-Check 'QA-18' '上报写入日志失败：50000 且无孤立数据' ($injectCreate.Code -eq 50000 -and $before -eq $after) "code=$($injectCreate.Code) $before→$after"
+# 故障注入会临时改动表结构，只允许在独立验收库执行；开发库上一律跳过并说明原因。
+if ($Db -eq 'incident_triage_dev') {
+    Write-Host "  [SKIP] 故障注入仅允许在独立验收库执行（当前为 $Db）。" -ForegroundColor Yellow
+    Write-Host "         创建 incident_triage_qa 并设置 QA_DB 后，本项会自动执行。" -ForegroundColor Yellow
+} else {
+    $halt = 'biz_incident_status_log_halt'
 
-$inc8 = New-TestIncident $r1 'QA18-注入-提请验证'; $id8 = [long]$inc8.Data.id
-$null = Call 'POST' "/api/incidents/$id8/triage" $a1 @{ version = 0; finalSeverity = $inc8.Data.assessment.suggestedSeverity; assessmentId = $inc8.Data.assessment.id }
-$null = Call 'POST' "/api/incidents/$id8/start" $a1 @{ version = 1 }
-Sql "RENAME TABLE biz_incident_status_log TO biz_incident_status_log_halt;" | Out-Null
-$injectSubmit = Call 'POST' "/api/incidents/$id8/submit-verify" $a1 @{ version = 2; repairSummary = '尝试修复'; verifyMethod = '登录'; expectedResult = '正常' }
-Sql "RENAME TABLE biz_incident_status_log_halt TO biz_incident_status_log;" | Out-Null
-$state8 = Sql "SELECT CONCAT(status,'/',version) FROM biz_incident WHERE id=$id8;"
-$repair8 = Sql "SELECT COUNT(*) FROM biz_incident_action WHERE incident_id=$id8 AND action_type='REPAIR';"
-Check 'QA-18' '提请验证写入日志失败：保持 IN_PROGRESS、版本不变、无 REPAIR' ($injectSubmit.Code -eq 50000 -and $state8 -eq 'IN_PROGRESS/2' -and $repair8 -eq '0') "code=$($injectSubmit.Code) state=$state8 repair=$repair8"
+    # 1) 上报：写入状态日志失败 → 整体回滚
+    $before = Sql "SELECT CONCAT((SELECT COUNT(*) FROM biz_incident),'/',(SELECT COUNT(*) FROM biz_ai_assessment),'/',(SELECT COUNT(*) FROM biz_incident_status_log));"
+    $injectCreate = $null
+    try {
+        Sql "RENAME TABLE biz_incident_status_log TO $halt;"
+        $injectCreate = Call 'POST' '/api/incidents' $r1 @{ title = "$RunId 注入-上报"; description = '整体回滚'; assetId = 1; occurredAt = (NowUtc) }
+    } finally {
+        # 无论请求是否异常，都必须把表名改回去，否则后续工单流转会全部失败
+        SqlSafe "RENAME TABLE $halt TO biz_incident_status_log;"
+    }
+    $restored = Sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$Db' AND table_name='biz_incident_status_log';"
+    $after = Sql "SELECT CONCAT((SELECT COUNT(*) FROM biz_incident),'/',(SELECT COUNT(*) FROM biz_ai_assessment),'/',(SELECT COUNT(*) FROM biz_incident_status_log));"
+    Check 'QA-18' '上报写入日志失败：50000 且无孤立数据' ($injectCreate -and $injectCreate.Code -eq 50000 -and $before -eq $after) "code=$($injectCreate.Code) $before→$after"
+    Check 'QA-18' '注入结束状态日志表已恢复' ($restored -eq '1') "table_exists=$restored"
+
+    # 2) 提请验证：写入状态日志失败 → 保持 IN_PROGRESS、无 REPAIR
+    $inc8 = New-TestIncident $r1 'QA18-注入-提请验证'; $id8 = [long]$inc8.Data.id
+    $null = Call 'POST' "/api/incidents/$id8/triage" $a1 @{ version = 0; finalSeverity = $inc8.Data.assessment.suggestedSeverity; assessmentId = $inc8.Data.assessment.id }
+    $null = Call 'POST' "/api/incidents/$id8/start" $a1 @{ version = 1 }
+    $injectSubmit = $null
+    try {
+        Sql "RENAME TABLE biz_incident_status_log TO $halt;"
+        $injectSubmit = Call 'POST' "/api/incidents/$id8/submit-verify" $a1 @{ version = 2; repairSummary = '尝试修复'; verifyMethod = '登录'; expectedResult = '正常' }
+    } finally {
+        SqlSafe "RENAME TABLE $halt TO biz_incident_status_log;"
+    }
+    $restored2 = Sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$Db' AND table_name='biz_incident_status_log';"
+    $state8 = Sql "SELECT CONCAT(status,'/',version) FROM biz_incident WHERE id=$id8;"
+    $repair8 = Sql "SELECT COUNT(*) FROM biz_incident_action WHERE incident_id=$id8 AND action_type='REPAIR';"
+    Check 'QA-18' '提请验证写入日志失败：保持 IN_PROGRESS、版本不变、无 REPAIR' ($injectSubmit -and $injectSubmit.Code -eq 50000 -and $state8 -eq 'IN_PROGRESS/2' -and $repair8 -eq '0') "code=$($injectSubmit.Code) state=$state8 repair=$repair8"
+    Check 'QA-18' '第二次注入后表结构同样已恢复' ($restored2 -eq '1') "table_exists=$restored2"
+}
 
 Write-Host "`n=== QA-23 处置记录与时间轴 ===" -ForegroundColor Cyan
 $inc9 = New-TestIncident $r1 'QA23-处置'; $id9 = [long]$inc9.Data.id

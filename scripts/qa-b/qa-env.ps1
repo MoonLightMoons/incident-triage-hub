@@ -37,8 +37,22 @@ $script:AdminStatusSnapshot = @{}
 function Sql($q) {
     # 注意：必须写成 "-u$mysqlUser"，否则 PowerShell 会把 -u$mysqlUser 当字面量传给 mysql，
     # 导致认证失败并静默返回空结果（会被误判成"应用与数据库不一致"）。
-    $rows = & $mysql "-u$mysqlUser" "-N" "-B" "--default-character-set=utf8mb4" $Db "-e" $q 2>$null
-    return ($rows | Out-String).Trim()
+    $rows = & $mysql "-u$mysqlUser" "-N" "-B" "--default-character-set=utf8mb4" $Db "-e" $q 2>&1
+    $code = $LASTEXITCODE
+    $text = (($rows | Where-Object { $_ -notmatch '^mysql: \[Warning\]' }) | Out-String).Trim()
+    if ($code -ne 0) {
+        # 必须显式抛出：静默返回空串会让"连接/认证失败"伪装成"查询结果为空"
+        throw "SQL 执行失败（mysql exit=$code）：$text`n  语句：$q"
+    }
+    return $text
+}
+
+# 清理路径专用：失败只告警、不抛出，避免清理过程中的异常掩盖真正的失败原因
+function SqlSafe($q) {
+    try { return (Sql $q) } catch {
+        Write-Host ("  [SQL 警告] " + ($_.Exception.Message -split "`n")[0]) -ForegroundColor Yellow
+        return $null
+    }
 }
 
 function Call($method, $path, $token, $obj) {
@@ -66,24 +80,20 @@ function Login($username, $password = 'Passw0rd!2026') {
 
 function NowUtc { return [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ') }
 
-# 应用与数据库一致性探针：通过 API 创建一张带本轮标识的工单，再直接查库确认其存在。
-# 不一致时说明 QA_DB 与应用实际连接的库不是同一个，此时任何"按 HTTP 返回 ID 删数据"的操作都可能误伤。
-function Assert-AppDbAligned($token) {
-    # 标题刻意只用 ASCII，避免客户端字符集差异干扰"是否同一库"的判断
-    $title = "$RunId probe"
-    $r = Call 'POST' '/api/incidents' $token @{
-        title = $title; description = 'app-db alignment probe'; assetId = 1; occurredAt = (NowUtc)
+# 应用与数据库一致性探针：**只读**，不创建任何数据。
+# 做法：用管理员令牌通过 API 读取 m1 的 id，再回库核对这个 id 对应的用户名。
+# 不一致说明 QA_DB 与应用实际连接的库不是同一个，此时任何"按 HTTP 返回 ID 删数据"都可能误伤。
+function Assert-AppDbAligned($adminToken) {
+    $r = Call 'GET' '/api/users?username=m1' $adminToken $null
+    if ($r.Code -ne 200 -or -not $r.Data.items -or @($r.Data.items).Count -eq 0) {
+        throw "探针失败：无法通过 API 读取 m1 账号（code=$($r.Code)），应用可能不可用"
     }
-    if ($r.Code -ne 200) {
-        throw "探针工单创建失败（code=$($r.Code)），无法确认应用可用性"
+    $appId = [long]@($r.Data.items)[0].id
+    $nameInDb = Sql "SELECT username FROM sys_user WHERE id=$appId;"
+    if ($nameInDb -ne 'm1') {
+        throw "应用与数据库不一致：API 返回 m1 的 id=$appId，但库 $Db 中该 id 对应 '$nameInDb'。请让应用与 QA_DB 指向同一数据库后重试。"
     }
-    $id = [long]$r.Data.id
-    $found = Sql "SELECT COUNT(*) FROM biz_incident WHERE id=$id AND title='$title';"
-    if ($found -ne '1') {
-        throw "应用与数据库不一致：工单 #$id 由应用创建，但在库 $Db 中查不到。请让应用与 QA_DB 指向同一数据库后重试。"
-    }
-    Remove-IncidentRow $id
-    Write-Host ("  [探针] 应用与数据库 $Db 一致（临时工单 #$id 已清理）") -ForegroundColor DarkGray
+    Write-Host ("  [探针] 应用与数据库 $Db 一致（m1 的 id=$appId 已双向核对，未写入任何数据）") -ForegroundColor DarkGray
 }
 
 function New-TestIncident($token, $title, $assetId = 1) {
@@ -98,17 +108,17 @@ function Register-Incident($id) {
 }
 
 function Remove-IncidentRow($id) {
-    Sql "DELETE FROM biz_incident_action WHERE incident_id=$id;" | Out-Null
-    Sql "DELETE FROM biz_ai_assessment WHERE incident_id=$id;" | Out-Null
-    Sql "DELETE FROM biz_incident_status_log WHERE incident_id=$id;" | Out-Null
-    Sql "DELETE FROM biz_incident WHERE id=$id;" | Out-Null
+    SqlSafe "DELETE FROM biz_incident_action WHERE incident_id=$id;" | Out-Null
+    SqlSafe "DELETE FROM biz_ai_assessment WHERE incident_id=$id;" | Out-Null
+    SqlSafe "DELETE FROM biz_incident_status_log WHERE incident_id=$id;" | Out-Null
+    SqlSafe "DELETE FROM biz_incident WHERE id=$id;" | Out-Null
 }
 
 # 只清理本轮创建的数据，并逐条核对归属（标题必须带本轮标识）。
 function Clear-TestData {
     $removed = 0
     foreach ($id in @($script:CreatedIncidentIds)) {
-        $title = Sql "SELECT title FROM biz_incident WHERE id=$id;"
+        $title = SqlSafe "SELECT title FROM biz_incident WHERE id=$id;"
         if ([string]::IsNullOrWhiteSpace($title)) { continue }
         if ($title.StartsWith($RunId)) {
             Remove-IncidentRow $id
