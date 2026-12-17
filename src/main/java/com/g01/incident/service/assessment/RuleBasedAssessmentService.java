@@ -26,6 +26,10 @@ import org.springframework.stereotype.Service;
  *
  * <p>事务约定：{@link #record} 与 {@link #markAdopted} 由工单主线在写事务内调用，
  * 使用默认传播行为与工单、状态日志共享同一事务；{@link #evaluate} 只在事务外调用。
+ *
+ * <p><b>资产启用状态由调用方负责：</b>按 QA-09，停用资产只拦截"新上报"和"上报前预评估"，
+ * 历史工单仍允许复评。因此 {@link #evaluate} 不拒绝停用资产，改为在 {@code IncidentRegistrationTx}
+ * （上报）与未来的预览接口中各自校验，避免复评路径被误拦。
  */
 @Service
 public class RuleBasedAssessmentService implements AssessmentPort {
@@ -47,9 +51,6 @@ public class RuleBasedAssessmentService implements AssessmentPort {
         AssetRow asset = collaborationMapper.selectAssetById(assetId);
         if (asset == null) {
             throw BusinessException.of(ErrorCode.PARAM_INVALID, "关联资产不存在");
-        }
-        if (asset.getStatus() != null && asset.getStatus() != 1) {
-            throw BusinessException.of(ErrorCode.PARAM_INVALID, "关联资产已停用，不能用于上报或预评估");
         }
 
         int criticality = asset.getCriticality() == null ? 1 : asset.getCriticality();

@@ -6,26 +6,26 @@ import java.util.Locale;
 /**
  * 本地规则评估引擎（成员 B 实现，对应 ASM-04 的 {@code RULE_FALLBACK} 分支）。
  *
- * <p>设计约束：
- * <ul>
- *   <li><b>纯函数</b>：不碰数据库、不读时钟、不发网络请求，因此可以被穷举单测；</li>
- *   <li><b>阈值不硬编码</b>：本类只输出 0–100 的影响分，等级由调用方用
- *       {@code biz_severity_rule} 的区间映射得出，管理员改阈值后历史快照不受影响；</li>
- *   <li><b>可解释</b>：返回命中的关键词，便于评估师理解建议来源，也便于测试断言。</li>
- * </ul>
+ * <p>评分口径严格遵循 [后端设计](../../../../../docs/backend.md) 的"本地评分条件"表：
+ * <pre>
+ *   资产重要度 1–5                        → 0、10、20、30、40
+ *   偶发超时、响应慢                      → +15
+ *   核心接口超时、部分不可用、登录失败      → +35
+ *   全面不可用、全校断网、数据损坏、宕机    → +60
+ *   无信号词                              → +0
+ * </pre>
+ * <b>仅取最高命中档加分</b>，总分限制 0–100，等级由 {@code biz_severity_rule} 映射
+ * （本类不硬编码阈值）。线索不足时相应文本标记为"待确认"。
  *
- * <p>评分口径：先按关键词归入四档基线分，再按资产重要度线性微调
- * {@code (criticality - 3) × 4}，最后截断到 0–100。以重要度 3 为中性基准，
- * 保证四档基线分 92 / 78 / 52 / 28 分别落在 P0 / P1 / P2 / P3 区间内。
+ * <p>设计约束：纯函数，不碰数据库、不读时钟、不发网络请求，因此可被穷举单测。
  */
 public final class LocalRuleEngine {
 
     /** 线索不足时统一使用的文案，与 API 契约 §5 的约定一致。 */
     public static final String PENDING = "待确认";
 
-    private static final int NEUTRAL_CRITICALITY = 3;
-    private static final int CRITICALITY_WEIGHT = 4;
-    private static final int FALLBACK_BASE_SCORE = 35;
+    /** 资产重要度对应的基础分，下标 0 不使用。 */
+    private static final int[] ASSET_BASE_SCORE = {0, 0, 10, 20, 30, 40};
 
     private LocalRuleEngine() {
     }
@@ -38,7 +38,11 @@ public final class LocalRuleEngine {
                           String mitigationSteps) {
     }
 
-    private record Rule(String baselineKeyword, List<String> keywords,
+    /**
+     * 关键词档位：按加分从高到低排列，命中即停（"仅取最高命中档"）。
+     * 关键词取自后端设计中"本地评分条件"一栏的原文。
+     */
+    private record Tier(int bonus, List<String> keywords,
                         String affectedScope, String rootCauseGuess, String mitigationSteps) {
         boolean matches(String text) {
             for (String keyword : keywords) {
@@ -55,37 +59,24 @@ public final class LocalRuleEngine {
                     return keyword;
                 }
             }
-            return baselineKeyword;
+            return keywords.get(0);
         }
     }
 
-    /**
-     * 规则表按严重程度从高到低排列，命中即停：P0 优先于 P1，依此类推。
-     * 关键词刻意选用运维场景里区分度高的说法，避免"失败"这类泛词吞掉更严重的信号。
-     */
-    private static final List<Rule> RULES = List.of(
-            new Rule("全部系统不可用", List.of("全部系统", "全面瘫痪", "核心业务中断", "数据库损坏", "数据丢失",
-                    "勒索", "机房断电", "生产库", "全校无法", "整栋"),
-                    "全校或全局核心业务大面积不可用",
-                    "疑似核心组件或基础设施故障（数据库 / 机房 / 核心链路）",
+    private static final List<Tier> TIERS = List.of(
+            new Tier(60, List.of("全面不可用", "全校断网", "数据损坏", "宕机"),
+                    "全局或核心业务大面积不可用",
+                    "疑似核心组件或基础设施故障（数据库 / 网络 / 机房）",
                     "立即启动应急响应：通知值班负责人与业务方，切换备用链路，保留现场日志与监控快照"),
-            new Rule("无法登录", List.of("无法登录", "登录失败", "不可用", "宕机", "中断", "502", "503",
-                    "大面积", "全部失败", "无法访问", "服务异常"),
+            new Tier(35, List.of("核心接口超时", "部分不可用", "登录失败"),
                     "核心功能大面积不可用，存在大量用户受影响",
                     "疑似接入层或应用服务异常（进程退出、连接池耗尽、网关错误）",
                     "检查服务进程与依赖组件状态，必要时重启节点，观察连接数与错误率变化"),
-            new Rule("响应超时", List.of("超时", "报错", "异常", "白屏", "卡顿", "加载缓慢", "无法打开", "失败", "缓慢"),
-                    "局部功能异常，存在可用绕过方案",
+            new Tier(15, List.of("偶发超时", "响应慢"),
+                    "局部功能异常或性能下降，存在可用绕过方案",
                     "疑似局部服务或数据异常（慢查询、单节点故障、配置错误）",
-                    "查看应用与数据库日志定位异常接口，扩容或回滚最近一次变更"),
-            new Rule("偶发", List.of("偶发", "个别", "部分用户", "部分", "延迟", "提示", "轻微", "稍慢"),
-                    "轻微异常或性能轻微下降，影响面有限",
-                    PENDING,
-                    "持续观察并记录复现条件，纳入排期处理")
+                    "查看应用与数据库日志定位异常接口，扩容或回滚最近一次变更")
     );
-
-    /** 四档基线分，与 {@link #RULES} 一一对应。 */
-    private static final int[] BASE_SCORES = {92, 78, 52, 28};
 
     /**
      * 执行一次规则评估。
@@ -97,22 +88,25 @@ public final class LocalRuleEngine {
     public static Outcome evaluate(String title, String description, int criticality) {
         String text = ((title == null ? "" : title) + " " + (description == null ? "" : description))
                 .toLowerCase(Locale.ROOT);
-        int adjusted = clampCriticality(criticality);
+        int base = ASSET_BASE_SCORE[clampCriticality(criticality)];
 
-        for (int i = 0; i < RULES.size(); i++) {
-            Rule rule = RULES.get(i);
-            if (rule.matches(text)) {
-                return new Outcome(scoreOf(BASE_SCORES[i], adjusted), rule.firstMatch(text),
-                        rule.affectedScope(), rule.rootCauseGuess(), rule.mitigationSteps());
+        for (Tier tier : TIERS) {
+            if (tier.matches(text)) {
+                return new Outcome(clampScore(base + tier.bonus()), tier.firstMatch(text),
+                        tier.affectedScope(), tier.rootCauseGuess(), tier.mitigationSteps());
             }
         }
-        // 四档关键词都没命中：给一个偏低的中性分，并如实标注线索不足
-        return new Outcome(scoreOf(FALLBACK_BASE_SCORE, adjusted), null, PENDING, PENDING, PENDING);
+        // 无信号词：只取资产基础分，线索不足如实标注
+        return new Outcome(clampScore(base), null, PENDING, PENDING, PENDING);
     }
 
-    private static int scoreOf(int base, int criticality) {
-        int adjusted = base + (criticality - NEUTRAL_CRITICALITY) * CRITICALITY_WEIGHT;
-        return Math.max(0, Math.min(100, adjusted));
+    /** 资产基础分，供测试与调用方核对口径。 */
+    public static int assetBaseScore(int criticality) {
+        return ASSET_BASE_SCORE[clampCriticality(criticality)];
+    }
+
+    private static int clampScore(int score) {
+        return Math.max(0, Math.min(100, score));
     }
 
     private static int clampCriticality(int criticality) {
