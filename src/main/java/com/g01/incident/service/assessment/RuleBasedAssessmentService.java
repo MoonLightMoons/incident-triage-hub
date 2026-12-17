@@ -3,6 +3,7 @@ package com.g01.incident.service.assessment;
 import com.g01.incident.common.ErrorCode;
 import com.g01.incident.common.PageResponse;
 import com.g01.incident.exception.BusinessException;
+import com.g01.incident.foundation.LocalRuleService;
 import com.g01.incident.mapper.CollaborationMapper;
 import com.g01.incident.model.row.AssessmentInsertRow;
 import com.g01.incident.model.row.AssetRow;
@@ -28,9 +29,14 @@ public class RuleBasedAssessmentService implements AssessmentPort {
 
     private final ExternalModel model;
 
-    public RuleBasedAssessmentService(CollaborationMapper collaborationMapper, ExternalModel model) {
+    private final LocalRuleService localRuleService;
+
+    public RuleBasedAssessmentService(CollaborationMapper collaborationMapper,
+                                      ExternalModel model,
+                                      LocalRuleService localRuleService) {
         this.model = model;
         this.collaborationMapper = collaborationMapper;
+        this.localRuleService = localRuleService;
     }
 
     @Override
@@ -64,7 +70,8 @@ public class RuleBasedAssessmentService implements AssessmentPort {
                     suggestion.scope(), suggestion.cause(), suggestion.steps(),
                     (int) ((System.nanoTime() - startedAt) / 1_000_000L));
         }
-        LocalRuleEngine.Outcome outcome = LocalRuleEngine.evaluate(title, description, criticality);
+        LocalRuleEngine.Outcome outcome = LocalRuleEngine.evaluate(
+                title, description, criticality, localRuleService.getForEvaluation());
 
         String severity = collaborationMapper.selectSeverityCodeByScore(outcome.impactScore());
         if (severity == null) {

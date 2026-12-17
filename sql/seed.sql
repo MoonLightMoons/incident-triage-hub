@@ -82,6 +82,46 @@ ON DUPLICATE KEY UPDATE
     ai_prompt_hint    = VALUES(ai_prompt_hint),
     updated_at        = UTC_TIMESTAMP(6);
 
+-- ---------------------------------------------------------------------
+-- 3.5 本地规则评分默认配置（资产重要度 1–5 基础分 + 三档信号词加分）
+-- ---------------------------------------------------------------------
+INSERT INTO biz_local_scoring_rule (id, config_json, updated_at)
+VALUES (1, CAST('{
+  "assetScores": [
+    {"criticality": 1, "score": 0},
+    {"criticality": 2, "score": 10},
+    {"criticality": 3, "score": 20},
+    {"criticality": 4, "score": 30},
+    {"criticality": 5, "score": 40}
+  ],
+  "signalTiers": [
+    {
+      "bonus": 60,
+      "keywords": ["全面不可用", "全校断网", "数据损坏", "宕机"],
+      "affectedScope": "全局或核心业务大面积不可用",
+      "rootCauseGuess": "疑似核心组件或基础设施故障（数据库 / 网络 / 机房）",
+      "mitigationSteps": "立即启动应急响应：通知值班负责人与业务方，切换备用链路，保留现场日志与监控快照"
+    },
+    {
+      "bonus": 35,
+      "keywords": ["核心接口超时", "部分不可用", "登录失败"],
+      "affectedScope": "核心功能大面积不可用，存在大量用户受影响",
+      "rootCauseGuess": "疑似接入层或应用服务异常（进程退出、连接池耗尽、网关错误）",
+      "mitigationSteps": "检查服务进程与依赖组件状态，必要时重启节点，观察连接数与错误率变化"
+    },
+    {
+      "bonus": 15,
+      "keywords": ["偶发超时", "响应慢"],
+      "affectedScope": "局部功能异常或性能下降，存在可用绕过方案",
+      "rootCauseGuess": "疑似局部服务或数据异常（慢查询、单节点故障、配置错误）",
+      "mitigationSteps": "查看应用与数据库日志定位异常接口，扩容或回滚最近一次变更"
+    }
+  ]
+}' AS JSON), UTC_TIMESTAMP(6))
+ON DUPLICATE KEY UPDATE
+    config_json = VALUES(config_json),
+    updated_at  = UTC_TIMESTAMP(6);
+
 -- =====================================================================
 -- 4. 样例工单：验收清单 §4「统计样例与可复算结果」的固定样本（成员 B 维护）
 --

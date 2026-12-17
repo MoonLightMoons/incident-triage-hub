@@ -81,4 +81,23 @@ public final class Models {
             aiPromptHint = trim(aiPromptHint);
         }
     }
+
+    public record LocalAssetScore(@NotNull @Min(1) @Max(5) Integer criticality,
+                                  @NotNull @Min(0) @Max(100) Integer score) {}
+
+    public record LocalSignalTier(@NotNull @Min(1) @Max(100) Integer bonus,
+                                  @NotEmpty @Size(max=50) List<@NotBlank @Size(max=64) String> keywords,
+                                  @NotBlank @Size(max=1000) String affectedScope,
+                                  @NotBlank @Size(max=1000) String rootCauseGuess,
+                                  @NotBlank @Size(max=2000) String mitigationSteps) {
+        public LocalSignalTier {
+            keywords = keywords == null ? null : keywords.stream().map(Models::trim).toList();
+            affectedScope = trim(affectedScope);
+            rootCauseGuess = trim(rootCauseGuess);
+            mitigationSteps = trim(mitigationSteps);
+        }
+    }
+
+    public record LocalRuleChange(@NotNull @Size(min=5,max=5) List<@NotNull @Valid LocalAssetScore> assetScores,
+                                  @NotNull @Size(max=20) List<@NotNull @Valid LocalSignalTier> signalTiers) {}
 }

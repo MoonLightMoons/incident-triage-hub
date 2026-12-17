@@ -1,39 +1,112 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ChevronLeft, ChevronRight, SlidersHorizontal, Search, Plus, RefreshCw } from 'lucide-vue-next'
-import { useSession, api, tell } from './api'
-import { levels, states, date, zone, windowParams, type Ticket, type Page } from './domain'
+import { SlidersHorizontal, Search, Plus, RefreshCw, X, RotateCcw } from 'lucide-vue-next'
+import { useSession, api, tell, loadAllAssets } from './api'
+import {
+  levels,
+  states,
+  date,
+  zone,
+  windowParams,
+  type State,
+  type Asset,
+  type Ticket,
+  type Page,
+} from './domain'
+import UiSelect from './UiSelect.vue'
+import StatusBadge from './StatusBadge.vue'
 import Pager from './Pager.vue'
 import TicketDetail from './TicketDetail.vue'
+
 const router = useRouter(),
   route = useRoute(),
   session = useSession()
-const filters = reactive({
-  title: '',
-  status: '',
-  incidentNo: '',
-  finalSeverity: '',
-  assetId: '',
-  from: '',
-  to: '',
-})
+
+const defaults = { incidentNo: '', assetId: '', finalSeverity: '', from: '', to: '' }
+const filters = reactive({ title: '', status: '', ...defaults })
+const draft = reactive({ ...defaults })
+const advancedCount = computed(
+  () =>
+    [filters.incidentNo, filters.assetId, filters.finalSeverity, filters.from || filters.to].filter(
+      Boolean,
+    ).length,
+)
+const statusOptions = [
+  { label: '全部状态', value: '' },
+  ...(Object.keys(states) as State[]).map((state) => ({ label: states[state], value: state, state })),
+]
+const levelOptions = [
+  { label: '全部等级', value: '' },
+  ...levels.map((value) => ({ label: value, value })),
+]
+const assetOptions = computed(() => [
+  { label: '全部资产', value: '' },
+  ...assets.value.map((a) => ({ label: a.assetName + ' · ' + a.assetCode, value: String(a.id) })),
+])
+
 const result = ref<Page<Ticket>>(),
-  filterOpen = ref(false),
+  assets = ref<Asset[]>([]),
+  assetsLoaded = ref(false),
+  filterDialog = ref<HTMLDialogElement>(),
+  filterError = ref(''),
+  tickets = ref<HTMLElement>(),
   loading = ref(false),
   revision = ref(0)
+
 const selected = computed(() => Number(route.params.id) || result.value?.items[0]?.id)
 const position = computed(() => result.value?.items.findIndex((x) => x.id === selected.value) ?? -1)
 const title = computed(() =>
   session.role === 'REPORTER' ? '我的上报' : session.role === 'ADMIN' ? '全部工单' : '工单分诊',
 )
+
+async function ensureAssets() {
+  if (assetsLoaded.value) return
+  try {
+    assets.value = await loadAllAssets()
+    assetsLoaded.value = true
+  } catch (e) {
+    filterError.value = (e as Error).message
+  }
+}
+
+function openFilters() {
+  filterError.value = ''
+  const { title, status, ...advanced } = filters
+  Object.assign(draft, advanced)
+  filterDialog.value?.showModal()
+  ensureAssets()
+}
+
+function applyFilters() {
+  try {
+    windowParams(draft.from, draft.to)
+  } catch (e) {
+    filterError.value = (e as Error).message
+    return
+  }
+  Object.assign(filters, draft)
+  filterDialog.value?.close()
+  load(1, true)
+}
+
+watch(
+  selected,
+  () => {
+    tickets.value
+      ?.querySelector('[aria-current]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  },
+  { flush: 'post' },
+)
+
 let generation = 0
-async function load(page = 1, reset = false, tail = false) {
+async function load(page = 1, reset = false, tail = false, bumpRevision = true) {
   const request = ++generation
   loading.value = true
   try {
     const { from, to, ...fields } = filters
-    const query = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== ''))
+    const query = Object.fromEntries(Object.entries(fields).filter(([, v]) => String(v).trim() !== ''))
     const rows = await api<Page<Ticket>>('/incidents', 'GET', {
       ...query,
       ...windowParams(from, to),
@@ -41,68 +114,57 @@ async function load(page = 1, reset = false, tail = false) {
       size: 10,
     })
     if (request !== generation) return
+    const previous = selected.value
     result.value = rows
+    if (reset) tickets.value?.scrollTo(0, 0)
     if (reset)
       await router.replace(
         tail && rows.items.length ? '/incidents/' + rows.items.at(-1)?.id : '/incidents',
       )
-    revision.value++
+    if (bumpRevision && previous === selected.value) revision.value++
   } catch (e) {
     if (request === generation) tell((e as Error).message, true)
   } finally {
     if (request === generation) loading.value = false
   }
 }
-function clear() {
-  Object.assign(filters, {
-    title: '',
-    status: '',
-    incidentNo: '',
-    finalSeverity: '',
-    assetId: '',
-    from: '',
-    to: '',
-  })
-  load(1, true)
-}
+
 function select(id: number) {
+  if (Number(route.params.id) === id) return
   router.replace('/incidents/' + id)
 }
+
 function move(delta: number) {
   const page = result.value
-  if (!page || loading.value) return
+  if (!page || loading.value || position.value < 0) return
   const target = page.items[position.value + delta]
   if (target) select(target.id)
   else if ((delta > 0 && page.page * page.size < page.total) || (delta < 0 && page.page > 1))
-    load(page.page + delta, true, delta < 0)
+    load(page.page + delta, true, delta < 0, false)
 }
+
 function key(e: KeyboardEvent) {
   if (
     e.altKey ||
     e.ctrlKey ||
     e.metaKey ||
     document.querySelector('dialog[open]') ||
-    (e.target as HTMLElement)?.closest('input,textarea,select')
+    (e.target as HTMLElement)?.closest('input,textarea,[role="combobox"]')
   )
     return
-  const keys = session.focus ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
-  if (keys.includes(e.key)) {
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
     e.preventDefault()
-    move(e.key === keys[0] ? -1 : 1)
+    move(e.key === 'ArrowUp' ? -1 : 1)
   }
 }
+
 function updated() {
   if (selected.value) select(selected.value)
-  load(result.value?.page)
+  load(result.value?.page || 1, false, false, true)
 }
-watch(
-  () => route.params.id,
-  () => {
-    if (!route.params.id && route.path === '/incidents' && !loading.value) clear()
-  },
-)
+
 onMounted(() => {
-  load()
+  load(1, false, false, false)
   window.addEventListener('keydown', key)
 })
 onUnmounted(() => window.removeEventListener('keydown', key))
@@ -115,8 +177,14 @@ onUnmounted(() => window.removeEventListener('keydown', key))
         <small>{{ result?.total ?? '—' }} 件工单 · {{ zone }}</small>
       </div>
       <div class="row">
-        <button class="minor" @click="load(result?.page)" :disabled="loading" title="刷新">
-          <RefreshCw />刷新
+        <button
+          type="button"
+          class="minor"
+          @click="load(result?.page || 1)"
+          :disabled="loading"
+          title="刷新工单列表与当前详情"
+        >
+          <RefreshCw :class="{ spinning: loading }" />刷新
         </button>
         <RouterLink v-if="session.role === 'REPORTER'" class="primary" to="/incidents/new"
           ><Plus />上报事件</RouterLink
@@ -133,56 +201,80 @@ onUnmounted(() => window.removeEventListener('keydown', key))
                 v-model.trim="filters.title"
                 placeholder="搜索工单标题"
                 aria-label="搜索工单标题"
-                @search="load(1, true)"
+                @search="!filters.title && load(1, true)"
               />
             </div>
             <button
               type="button"
-              class="minor"
-              @click="filterOpen = !filterOpen"
-              :aria-pressed="filterOpen"
+              class="minor filter-trigger"
+              :class="{ applied: advancedCount }"
+              aria-haspopup="dialog"
+              @click="openFilters"
             >
-              <SlidersHorizontal />筛选
+              <SlidersHorizontal />筛选<span v-if="advancedCount">{{ advancedCount }}</span>
             </button>
           </div>
-          <div v-if="filterOpen" class="stack filters">
-            <div class="pair">
-              <label>单号<input v-model.trim="filters.incidentNo" /></label
-              ><label>资产 ID<input v-model="filters.assetId" type="number" min="1" /></label>
-            </div>
-            <label
-              >最终等级<select v-model="filters.finalSeverity">
-                <option value="">全部等级</option>
-                <option v-for="l in levels" :key="l">{{ l }}</option>
-              </select></label
-            >
-            <label>创建时间起点<input type="datetime-local" v-model="filters.from" /></label
-            ><label>创建时间终点<input type="datetime-local" v-model="filters.to" /></label>
-            <div class="row">
-              <button type="button" class="minor" @click="clear">重置</button
-              ><button class="primary">应用筛选</button>
-            </div>
-          </div>
           <div class="row between">
-            <select
-              aria-label="状态筛选"
+            <UiSelect
+              label="状态筛选"
               class="compact"
               v-model="filters.status"
+              :options="statusOptions"
               @change="load(1, true)"
-            >
-              <option value="">全部状态</option>
-              <option v-for="(name, status) in states" :key="status" :value="status">
-                {{ name }}
-              </option></select
-            ><small>{{ loading ? '加载中…' : (result?.total ?? 0) + ' 件' }}</small>
+            />
+            <small>{{ loading ? '加载中…' : (result?.total ?? 0) + ' 件' }}</small>
           </div>
         </form>
-        <div class="tickets">
+        <dialog
+          ref="filterDialog"
+          class="filter-dialog"
+          aria-labelledby="filter-heading"
+          @click.self="filterDialog?.close()"
+        >
+          <form class="stack" @submit.prevent="applyFilters">
+            <div class="row between">
+              <h3 id="filter-heading" class="row"><SlidersHorizontal />筛选工单</h3>
+              <button type="button" aria-label="关闭筛选" @click="filterDialog?.close()"><X /></button>
+            </div>
+            <div v-if="filterError" class="alert" role="alert">{{ filterError }}</div>
+            <div class="pair">
+              <label
+                >工单编号<input autofocus v-model.trim="draft.incidentNo" placeholder="输入完整单号"
+              /></label>
+              <label
+                >最终等级<UiSelect
+                  label="最终等级"
+                  v-model="draft.finalSeverity"
+                  :options="levelOptions"
+              /></label>
+            </div>
+            <label
+              >关联资产<UiSelect label="关联资产" v-model="draft.assetId" :options="assetOptions"
+            /></label>
+            <div class="pair">
+              <label>创建时间起点<input type="datetime-local" v-model="draft.from" /></label>
+              <label>创建时间终点<input type="datetime-local" v-model="draft.to" /></label>
+            </div>
+            <div class="row between">
+              <button type="button" class="link" @click="Object.assign(draft, defaults)">
+                <RotateCcw />重置
+              </button>
+              <div class="row">
+                <button type="button" class="minor" @click="filterDialog?.close()">取消</button>
+                <button class="primary" :disabled="loading">应用筛选</button>
+              </div>
+            </div>
+          </form>
+        </dialog>
+        <div ref="tickets" class="tickets" :aria-busy="loading">
           <button
-            v-for="item in result?.items"
+            v-for="(item, index) in result?.items"
+            :style="{ '--index': index }"
             :key="item.id"
+            type="button"
             class="ticket"
-            :aria-pressed="item.id === selected"
+            :class="'rail-' + (item.finalSeverity || item.aiSeverity || 'none')"
+            :aria-current="item.id === selected ? 'true' : undefined"
             @click="select(item.id)"
           >
             <span
@@ -192,36 +284,20 @@ onUnmounted(() => window.removeEventListener('keydown', key))
               >{{ item.finalSeverity || item.aiSeverity || '—' }}</span
             >
             <span class="clip"
-              ><strong>{{ item.title }}</strong
-              ><small>{{ item.incidentNo }} · {{ date(item.createdAt).slice(5) }}</small></span
-            ><small>{{ states[item.status] }}</small>
+              ><strong :title="item.title">{{ item.title }}</strong
+              ><small class="mono">{{ item.incidentNo }} · {{ date(item.createdAt).slice(5) }}</small></span
+            ><StatusBadge :state="item.status" />
           </button>
           <p v-if="!loading && !result?.items.length" class="empty">没有匹配的工单</p>
         </div>
-        <Pager v-if="result" v-bind="result" @change="load($event, true)" />
+        <Pager
+          v-if="result"
+          :busy="loading"
+          v-bind="result"
+          @change="load($event, true, false, false)"
+        />
       </section>
-      <div class="focushead row between">
-        <button class="minor" @click="session.layout(false)">返回列表</button>
-        <div class="row">
-          <button
-            aria-label="上一件"
-            class="minor"
-            :disabled="position <= 0 && result?.page === 1"
-            @click="move(-1)"
-          >
-            <ChevronLeft /></button
-          >{{ position < 0 ? '单件' : (result!.page - 1) * 10 + position + 1 + ' / ' + result!.total
-          }}<button
-            aria-label="下一件"
-            class="minor"
-            :disabled="!!result && (result.page - 1) * 10 + position + 1 >= result.total"
-            @click="move(1)"
-          >
-            <ChevronRight />
-          </button>
-        </div>
-      </div>
-      <TicketDetail v-if="selected" :key="selected + '-' + revision" :id="selected" @updated="updated" />
+      <TicketDetail v-if="selected" :id="selected" :refresh-token="revision" @updated="updated" />
       <div v-else class="empty">{{ loading ? '正在读取工单…' : '暂无可显示的工单' }}</div>
     </div>
   </div>

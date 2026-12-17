@@ -1,22 +1,93 @@
 <script setup lang="ts">
-import { Sparkles } from 'lucide-vue-next'
+import { computed } from 'vue'
+import { Sparkles, Compass, Radar, GitBranch, ShieldCheck } from 'lucide-vue-next'
 import type { Suggestion } from './domain'
-defineProps<{ value: Suggestion }>()
+
+const props = defineProps<{ value: Suggestion }>()
+
+const radius = 35
+const circumference = 2 * Math.PI * radius
+const clampedScore = computed(() => Math.max(0, Math.min(100, props.value.impactScore)))
+const dashOffset = computed(() => circumference * (1 - clampedScore.value / 100))
+const strokeColor = computed(() => {
+  const s = props.value.suggestedSeverity
+  if (s === 'P0') return '#dc2626'
+  if (s === 'P1') return '#d97706'
+  if (s === 'P2') return '#0369a1'
+  return '#64748b'
+})
+const isLlm = computed(() => props.value.engineType === 'LLM_API')
 </script>
 <template>
   <section class="advice stack">
-    <div class="row between">
-      <strong class="row"
-        ><Sparkles />评估建议
-        <span class="tag" :class="value.suggestedSeverity">{{ value.suggestedSeverity }}</span></strong
-      ><b class="score">{{ value.impactScore }} <small>/ 100</small></b>
+    <div class="row between" style="flex-wrap: wrap">
+      <div class="row" style="flex-wrap: wrap">
+        <span class="engine-pill" :class="isLlm ? 'llm' : 'rule'">
+          <Sparkles v-if="isLlm" />
+          <Compass v-else />
+          {{ isLlm ? 'AI · ' + (value.modelName || 'LLM') : '本地规则引擎' }}
+        </span>
+        <small class="mono">{{ value.latencyMs }} ms</small>
+        <small>· 仅供参考</small>
+      </div>
+      <span class="tag" :class="value.suggestedSeverity">建议 {{ value.suggestedSeverity }}</span>
     </div>
-    <p><b>影响范围</b>　{{ value.affectedScope }}</p>
-    <p><b>根因推测</b>　{{ value.rootCauseGuess }}</p>
-    <p><b>处置建议</b>　{{ value.mitigationSteps }}</p>
-    <small
-      >{{ value.engineType === 'LLM_API' ? 'AI · ' + value.modelName : '本地规则' }} ·
-      {{ value.latencyMs }} ms · 仅供参考</small
-    >
+
+    <div class="advice-body">
+      <div class="dial-wrap">
+        <div class="dial" :aria-label="`影响评分 ${value.impactScore} / 100`">
+          <svg viewBox="0 0 88 88" aria-hidden="true">
+            <circle
+              cx="44"
+              cy="44"
+              :r="radius + 5"
+              fill="none"
+              stroke="#cde2f0"
+              stroke-width="1"
+              stroke-dasharray="2 4"
+            />
+            <circle
+              cx="44"
+              cy="44"
+              :r="radius"
+              fill="none"
+              stroke="#dbeaf4"
+              stroke-width="6.5"
+            />
+            <circle
+              cx="44"
+              cy="44"
+              :r="radius"
+              fill="none"
+              :stroke="strokeColor"
+              stroke-width="6.5"
+              stroke-linecap="round"
+              :stroke-dasharray="circumference"
+              :stroke-dashoffset="dashOffset"
+            />
+          </svg>
+          <div class="dial-center">
+            <strong>{{ value.impactScore }}</strong>
+            <small>/ 100</small>
+          </div>
+        </div>
+        <small>影响评分</small>
+      </div>
+
+      <div class="advice-items">
+        <div class="advice-row">
+          <b><Radar />影响范围</b>
+          <p>{{ value.affectedScope }}</p>
+        </div>
+        <div class="advice-row">
+          <b><GitBranch />根因推测</b>
+          <p>{{ value.rootCauseGuess }}</p>
+        </div>
+        <div class="advice-row">
+          <b><ShieldCheck />处置建议</b>
+          <p>{{ value.mitigationSteps }}</p>
+        </div>
+      </div>
+    </div>
   </section>
 </template>

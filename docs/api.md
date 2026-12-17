@@ -1,6 +1,6 @@
 # T12｜API 契约
 
-已实现 32 个接口。业务规则见[需求规格](requirements.md)。
+已实现 34 个接口。业务规则见[需求规格](requirements.md)。
 
 ## 1. 公共约定
 
@@ -45,7 +45,7 @@
 | 04 | `GET /api/auth/profile` | 登录 | 本人 `{id, username, realName, role, department, phone, status}`。 |
 | 05 | `PUT /api/auth/password` | 登录 | `oldPassword, newPassword`；旧密码错误 `40001`，成功返回 null 并使旧令牌失效。 |
 
-## 3. 用户与主数据（9 个）
+## 3. 用户与主数据（11 个）
 
 | # | 方法与路径 | 权限 | 入参与返回 |
 | --- | --- | --- | --- |
@@ -58,10 +58,12 @@
 | 12 | `PUT /api/assets/{id}` | M | `assetName, category, criticality, slaResponseMin, ownerName, status` 至少一项，编码固定；返回资产。 |
 | 13 | `GET /api/severity-rules` | 登录 | P0 至 P3，项为 `{id, severityCode, severityName, scoreMin, scoreMax, slaResolveHours, aiPromptHint}`。 |
 | 14 | `PUT /api/severity-rules/{id}` | M | 当前档的 `severityName, slaResolveHours, aiPromptHint` 至少一项，或四档 `scoreBands`，也可同时提交；返回四档。 |
+| 33 | `GET /api/local-rules` | 登录 | 本地评分规则 `{assetScores:[{criticality,score}], signalTiers:[{bonus,keywords,affectedScope,rootCauseGuess,mitigationSteps}]}`。 |
+| 34 | `PUT /api/local-rules` | M | 整组更新资产重要度 1–5 基础分（0–100）及信号词加分档位（最多 20 档、加分 1–100、跨档关键词全局去重），按加分降序保存并返回；与管理审计同事务。 |
 
 调整分数时，`scoreBands` 数组中 P0–P3 各出现一次，每项为 `{severityCode, scoreMin, scoreMax}`。整组校验及保存，禁止单独修改某档上下边界。
 
-07、08、11、12、14 的实际管理变更与审计记录同事务提交。审计写入失败时返回 `50000`，不得保留部分变更；审计记录不包含在业务响应中，本期不增加审计查询接口。
+07、08、11、12、14、34 的实际管理变更与审计记录同事务提交。审计写入失败时返回 `50000`，不得保留部分变更；审计记录不包含在业务响应中，本期不增加审计查询接口。
 
 ## 4. 事件列表、详情与状态流转（11 个）
 

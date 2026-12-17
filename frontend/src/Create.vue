@@ -1,74 +1,127 @@
 <script setup lang="ts">
-import { ref, reactive, watch } from 'vue'
+import { ref, reactive, watch, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { Sparkles, Send } from 'lucide-vue-next'
-import { api, useTask, ApiError, tell } from './api'
-import { zone, type Asset, type Suggestion, type Ticket, type Page } from './domain'
+import { Sparkles, Send, RefreshCw } from 'lucide-vue-next'
+import { api, ApiError, tell, loadAllAssets } from './api'
+import { zone, localInput, type Asset, type Suggestion, type Ticket } from './domain'
+import UiSelect from './UiSelect.vue'
 import Advice from './Advice.vue'
+
 const assets = ref<Asset[]>([]),
+  assetsLoading = ref(false),
+  assetsError = ref(''),
   form = reactive({ title: '', description: '', assetId: 0 })
-const router = useRouter(),
-  { busy, run } = useTask()
-const preview = ref<Suggestion>()
-const local = () =>
-  new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-const time = ref(local())
+
+const router = useRouter()
+const preview = ref<Suggestion>(),
+  previewing = ref(false),
+  submitting = ref(false)
+const busy = computed(() => previewing.value || submitting.value)
+const time = ref(localInput())
+const maxTime = ref(localInput())
+
 watch([form, time], () => (preview.value = undefined))
-async function load() {
-  let page = 1
-  const all: Asset[] = []
-  while (true) {
-    const p = await api<Page<Asset>>('/assets', 'GET', { size: 100, page: page++ })
-    all.push(...p.items)
-    if (!p.items.length || all.length >= p.total) break
+
+async function loadAssets() {
+  if (assetsLoading.value) return
+  assetsLoading.value = true
+  assetsError.value = ''
+  try {
+    assets.value = await loadAllAssets()
+  } catch (e) {
+    assetsError.value = e instanceof Error ? e.message : '资产列表加载失败'
+    tell(assetsError.value, true)
+  } finally {
+    assetsLoading.value = false
   }
-  assets.value = all
 }
-run(load)
-function submit(isPreview: boolean) {
-  run(async () => {
-    if (!form.title || !form.description || !form.assetId) throw Error('请补全标题、描述和资产')
-    if (isPreview) {
-      preview.value = await api<Suggestion>('/ai/preview-assess', 'POST', form)
-      return
-    }
-    if (!time.value || Date.parse(time.value) > Date.now()) throw Error('发生时间不能晚于当前时间')
+
+loadAssets()
+
+async function submit(isPreview: boolean) {
+  if (busy.value) return
+  if (!form.title || !form.description || !form.assetId) {
+    tell('请补全标题、描述和资产', true)
+    return
+  }
+  if (isPreview) {
+    previewing.value = true
     try {
-      const ticket = await api<Ticket>('/incidents', 'POST', {
-        ...form,
-        occurredAt: new Date(time.value).toISOString(),
+      preview.value = await api<Suggestion>('/ai/preview-assess', 'POST', {
+        assetId: form.assetId,
+        title: form.title,
+        description: form.description,
       })
-      await router.replace('/incidents/' + ticket.id)
-      tell('工单已上报')
     } catch (e) {
-      if (e instanceof ApiError && e.code === 40902) await router.replace('/incidents')
-      throw e
+      tell(e instanceof Error ? e.message : '预评估失败', true)
+    } finally {
+      previewing.value = false
     }
-  })
+    return
+  }
+
+  maxTime.value = localInput()
+  if (!time.value || Date.parse(time.value) > Date.now()) {
+    tell('发生时间不能晚于当前时间', true)
+    return
+  }
+
+  submitting.value = true
+  try {
+    const ticket = await api<Ticket>('/incidents', 'POST', {
+      assetId: form.assetId,
+      title: form.title,
+      description: form.description,
+      occurredAt: new Date(time.value).toISOString(),
+    })
+    await router.replace('/incidents/' + ticket.id)
+    tell('工单已上报')
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 40902) await router.replace('/incidents')
+    tell(e instanceof Error ? e.message : '提交失败', true)
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 <template>
   <div class="narrow">
     <div class="row between">
-      <h1>上报事件</h1>
+      <div>
+        <span class="eyebrow">NEW INCIDENT</span>
+        <h1>上报事件</h1>
+      </div>
       <RouterLink class="link" to="/incidents">返回工作台</RouterLink>
     </div>
     <form class="panel stack" @submit.prevent="submit(false)">
+      <div v-if="assetsError" class="alert row between">
+        <span>{{ assetsError }}</span>
+        <button type="button" class="minor" @click="loadAssets"><RefreshCw />重试</button>
+      </div>
+      <div v-else-if="!assetsLoading && !assets.length" class="alert warn">
+        当前暂无可用的启用资产，请联系管理员在资产目录中新增或启用资产后再上报。
+      </div>
       <fieldset class="stack" :disabled="busy">
         <label
-          >关联资产<select v-model="form.assetId" required>
-            <option disabled :value="0">选择启用的资产</option>
-            <option v-for="a in assets" :key="a.id" :value="a.id">
-              {{ a.assetName }} · {{ a.assetCode }}
-            </option>
-          </select></label
-        >
-        <label>发生时间 · {{ zone }}<input type="datetime-local" required v-model="time" /></label>
-        <label
-          >标题<input v-model.trim="form.title" required maxlength="120" placeholder="简述出现的问题"
+          >关联资产<UiSelect
+            v-model="form.assetId"
+            label="关联资产"
+            :disabled="assetsLoading || !assets.length || busy"
+            :placeholder="assetsLoading ? '正在加载资产…' : '选择启用的资产'"
+            :options="assets.map((a) => ({ value: a.id, label: a.assetName + ' · ' + a.assetCode }))"
         /></label>
         <label
-          >故障描述<textarea
+          >发生时间 · {{ zone }}<input type="datetime-local" required :max="maxTime" v-model="time"
+        /></label>
+        <label
+          ><span class="label-row"
+            >标题<span class="counter">{{ form.title.length }} / 120</span></span
+          ><input v-model.trim="form.title" required maxlength="120" placeholder="简述出现的问题"
+        /></label>
+        <label
+          ><span class="label-row"
+            >故障描述<span class="counter">{{ form.description.length }} / 4000</span></span
+          ><textarea
             v-model.trim="form.description"
             required
             maxlength="4000"
@@ -78,8 +131,11 @@ function submit(isPreview: boolean) {
         </label>
         <Advice v-if="preview" :value="preview" />
         <div class="row between">
-          <button type="button" class="minor" @click="submit(true)"><Sparkles />预评估</button
-          ><button class="primary"><Send />{{ busy ? '处理中…' : '提交工单' }}</button>
+          <button type="button" class="minor" :disabled="busy || !assets.length" @click="submit(true)">
+            <Sparkles />{{ previewing ? '评估中…' : '预评估' }}</button
+          ><button class="primary" :disabled="busy || !assets.length">
+            <Send />{{ submitting ? '提交中…' : '提交工单' }}
+          </button>
         </div>
       </fieldset>
     </form>

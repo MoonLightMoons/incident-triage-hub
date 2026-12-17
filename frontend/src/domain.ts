@@ -11,6 +11,22 @@ export const states = {
   REJECTED: '已驳回',
 }
 export type State = keyof typeof states
+export const lifecycle: State[] = [
+  'PENDING_TRIAGE',
+  'TRIAGED',
+  'IN_PROGRESS',
+  'PENDING_VERIFY',
+  'RESOLVED',
+  'CLOSED',
+]
+export type StateTone = 'warn' | 'active' | 'done' | 'muted' | 'danger'
+export function stateTone(status: State): StateTone {
+  if (status === 'PENDING_TRIAGE' || status === 'PENDING_VERIFY') return 'warn'
+  if (status === 'TRIAGED' || status === 'IN_PROGRESS') return 'active'
+  if (status === 'RESOLVED' || status === 'CLOSED') return 'done'
+  if (status === 'REJECTED') return 'danger'
+  return 'muted'
+}
 export const levels = ['P0', 'P1', 'P2', 'P3']
 export const actions = { DIAGNOSE: '排查', MITIGATE: '缓解', REPAIR: '修复', NOTIFY: '通知' }
 export interface Page<T> {
@@ -47,6 +63,21 @@ export interface Rule {
   slaResolveHours: number
   aiPromptHint?: string
 }
+export interface LocalAssetScore {
+  criticality: number
+  score: number
+}
+export interface LocalSignalTier {
+  bonus: number
+  keywords: string[]
+  affectedScope: string
+  rootCauseGuess: string
+  mitigationSteps: string
+}
+export interface LocalRuleConfig {
+  assetScores: LocalAssetScore[]
+  signalTiers: LocalSignalTier[]
+}
 export interface Suggestion {
   engineType: string
   modelName: string | null
@@ -73,6 +104,7 @@ export interface Ticket {
   version: number
   createdAt: string
   occurredAt: string
+  resolvedAt: string | null
   aiSeverity: string | null
   impactScore: number | null
   finalSeverity: string | null
@@ -111,8 +143,27 @@ export function date(v: string) {
     hour12: false,
   })
 }
+export function localInput(ms = Date.now()) {
+  const d = new Date(ms)
+  return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+}
+export function utf8Bytes(text: string) {
+  return new TextEncoder().encode(text).length
+}
+export function durationText(seconds: number) {
+  const total = Math.round(seconds)
+  if (total < 60) return ''
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  if (h > 0) return m > 0 ? `约 ${h} 小时 ${m} 分` : `约 ${h} 小时`
+  return s > 0 ? `约 ${m} 分 ${s} 秒` : `约 ${m} 分`
+}
 export function windowParams(from: string, to: string) {
   if (!from && !to) return {}
   if (!from || !to || new Date(from) >= new Date(to)) throw Error('请选择完整时间范围，起点须早于终点')
   return { createdFrom: new Date(from).toISOString(), createdTo: new Date(to).toISOString() }
+}
+export function safeRedirect(raw: unknown) {
+  return typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//') ? raw : '/incidents'
 }

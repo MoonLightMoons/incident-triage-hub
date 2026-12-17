@@ -6,6 +6,7 @@ import com.g01.incident.common.enums.UserRole;
 import com.g01.incident.foundation.Models.*;
 import com.g01.incident.security.RequireRole;
 import com.g01.incident.security.UserContext;
+import com.g01.incident.service.rule.LocalRuleEngine;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.util.List;
@@ -20,10 +21,12 @@ import static com.g01.incident.common.enums.UserRole.ADMIN;
 public class FoundationController {
     private final AccountService accounts;
     private final CatalogService catalog;
+    private final LocalRuleService localRules;
 
-    public FoundationController(AccountService accounts, CatalogService catalog) {
+    public FoundationController(AccountService accounts, CatalogService catalog, LocalRuleService localRules) {
         this.accounts = accounts;
         this.catalog = catalog;
+        this.localRules = localRules;
     }
 
     @PostMapping("/auth/register")
@@ -100,5 +103,16 @@ public class FoundationController {
     @RequireRole(ADMIN)
     public Result<List<Rule>> rules(@PathVariable @Positive long id, @Valid @RequestBody RuleChange body) {
         return Result.ok(catalog.updateRules(id, body));
+    }
+
+    @GetMapping("/local-rules")
+    public Result<LocalRuleEngine.Config> localRules() {
+        return Result.ok(localRules.get());
+    }
+
+    @PutMapping("/local-rules")
+    @RequireRole(ADMIN)
+    public Result<LocalRuleEngine.Config> updateLocalRules(@Valid @RequestBody LocalRuleChange body) {
+        return Result.ok(localRules.update(body));
     }
 }

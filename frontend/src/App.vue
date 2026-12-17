@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
-import { Inbox, Box, Layers, Users, ChartColumn, LayoutGrid, Scan } from 'lucide-vue-next'
-import { useSession, notice, failed } from './api'
+import { Inbox, Box, Layers, Users, ChartColumn, X } from 'lucide-vue-next'
+import { useSession, notice, failed, dismissNotice } from './api'
 import { roles } from './domain'
+import BrandMark from './BrandMark.vue'
+
 const session = useSession(),
   route = useRoute()
+const toastEl = ref<HTMLElement>()
 const desk = computed(() => route.path.startsWith('/incidents') && route.path !== '/incidents/new')
+const initial = computed(() => [...(session.user?.realName || '')][0] || '?')
 const nav = computed(() => [
   { to: '/incidents', icon: Inbox, label: '工单工作台' },
   { to: '/assets', icon: Box, label: '资产目录' },
@@ -18,13 +22,36 @@ const nav = computed(() => [
       ]
     : []),
 ])
+
+watch(notice, async (val) => {
+  await nextTick()
+  const el = toastEl.value as
+    (HTMLElement & { showPopover?: () => void; hidePopover?: () => void }) | undefined
+  if (!el) return
+  try {
+    if (val) {
+      if (el.matches(':popover-open')) el.hidePopover?.()
+      el.showPopover?.()
+    } else if (el.matches(':popover-open')) {
+      el.hidePopover?.()
+    }
+  } catch {
+    // 浏览器不支持 popover API 时自动回退到普通 fixed 定位
+  }
+})
 </script>
 <template>
-  <div :class="{ focus: session.focus && desk }">
+  <div>
     <header v-if="session.user">
       <div class="wrap row between">
-        <RouterLink class="brand" to="/incidents">事件分诊中心</RouterLink>
-        <nav>
+        <RouterLink class="brand" to="/incidents" aria-label="事件分诊中心">
+          <BrandMark :size="32" />
+          <span class="brand-text">
+            <strong>事件分诊中心</strong>
+            <small>TRIAGE HUB</small>
+          </span>
+        </RouterLink>
+        <nav aria-label="主导航">
           <RouterLink
             v-for="n in nav"
             :key="n.to"
@@ -36,24 +63,29 @@ const nav = computed(() => [
           >
         </nav>
         <div class="row">
-          <div v-if="desk" class="switch row">
-            <button :aria-pressed="!session.focus" @click="session.layout(false)">
-              <LayoutGrid />全景</button
-            ><button :aria-pressed="session.focus" @click="session.layout(true)"><Scan />专注</button>
-          </div>
           <RouterLink
             to="/profile"
             class="avatar"
             aria-label="个人中心"
             :title="session.user.realName + ' · ' + roles[session.user.role]"
-            >{{ session.user.realName.slice(0,1) }}</RouterLink
+            >{{ initial }}</RouterLink
           >
         </div>
       </div>
     </header>
     <main class="wrap"><RouterView :key="desk ? 'desk' : route.path" /></main>
-    <button v-if="notice" class="toast" :class="{ error: failed }" role="status" @click="notice = ''">
-      {{ notice }}
-    </button>
+    <div
+      ref="toastEl"
+      popover="manual"
+      v-show="notice"
+      class="toast"
+      :class="{ error: failed }"
+      role="status"
+      :aria-live="failed ? 'assertive' : 'polite'"
+      @click="dismissNotice"
+    >
+      <span>{{ notice }}</span>
+      <X class="toast-close" aria-hidden="true" />
+    </div>
   </div>
 </template>

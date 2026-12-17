@@ -3,6 +3,8 @@ server:
   shutdown: graceful
 
 spring:
+  config:
+    import: "optional:file:./.env[.properties]"
   application:
     name: incident-triage-hub
   profiles:

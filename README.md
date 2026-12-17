@@ -2,7 +2,19 @@
 
 面向高校信息中心与企业 IT 运维团队的 Java Web 课设（T12）。支持事件上报、AI 辅助定级、处置、验证、归档与统计；外部模型不可用时使用本地规则。
 
-Java 21 后端已实现 [32 个接口](docs/api.md)，支持三类角色、双引擎评估和三张报表。[Vue 前端](docs/frontend.md) 提供全景与专注两种工单布局。查看[后端回归结果](docs/qa-report.md)。
+Java 21 后端已实现 [34 个接口](docs/api.md)，支持三类角色、双引擎评估、可配置本地评分规则和三张报表。[Vue 前端](docs/frontend.md) 提供工单队列与详情并排布局。查看[后端回归结果](docs/qa-report.md)。
+
+## 演示登录账号
+
+以下账号由 [sql/seed.sql](sql/seed.sql) 创建，仅供隔离的开发和演示环境使用。启动前后端后，打开 [本地工作台](http://localhost:5173) 登录。
+
+| 角色 | 用户名（任选一个） | 初始密码 |
+| --- | --- | --- |
+| 上报人 | `r1`、`r2` | `Passw0rd!2026` |
+| 评估师 | `a1`、`a2` | `Passw0rd!2026` |
+| 管理员 | `m1`、`m2` | `Passw0rd!2026` |
+
+数据库连接账号另存于本机项目根目录的 `.env`，分别对应 `DB_USERNAME` 和 `DB_PASSWORD`。请勿将真实凭据提交到 Git。
 
 ## 文档
 
@@ -19,13 +31,14 @@ Java 21 后端已实现 [32 个接口](docs/api.md)，支持三类角色、双�
 
 ## 运行
 
-当前可启动后端。已有七表库仅执行 `SOURCE sql/upgrade-admin-audit.sql;`，保留原数据。**仅空库或明确可重置的演示库可执行 schema.sql，脚本会删除已有表。**
+当前可启动后端。已有旧库按需执行 `SOURCE sql/upgrade-admin-audit.sql;` 和 `SOURCE sql/upgrade-local-rule.sql;`，保留原数据。**仅空库或明确可重置的演示库可执行 schema.sql，脚本会删除已有表。**
 
 1. 安装 Java 21、Maven、MySQL 8.0.46 及Node.js 24、pnpm 11。建立独立开发库，使用 MySQL 客户端执行 `SOURCE sql/schema.sql;`、`SOURCE sql/seed.sql;`。
-2. 配置 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`JWT_SECRET`（见[配置约定](docs/backend.md#5-配置与打包)）。首次运行可不配置外部模型，在根目录运行：
+2. 在项目根目录配置 `.env`。已有文件直接编辑，首次创建可复制 [.env.example](.env.example)。填写 `DB_URL`（JDBC 地址）、`DB_USERNAME`、`DB_PASSWORD`，按需配置 `JWT_SECRET` 和外部模型。已初始化的远程库可直接连接，无需启动本地 MySQL 或重新执行 SQL。
+
+   从项目根目录启动后端时，Spring Boot 自动读取工作目录的 `.env`。IDE 的工作目录也应设为项目根目录。每行写 `KEY=value`，不加引号或 `export`，反斜杠写成 `\\`。同名系统环境变量优先。修改后重启后端即可，无需重新打包。请勿提交 `.env`。
 
    ```powershell
-   $env:SPRING_PROFILES_ACTIVE = 'dev'
    mvn clean verify
    java -jar target/incident-triage-hub.jar
    ```
@@ -61,11 +74,9 @@ mysql -uroot -p -e "CREATE DATABASE IF NOT EXISTS incident_triage_dev DEFAULT CH
 mysql -uroot -p --default-character-set=utf8mb4 incident_triage_dev -e "source sql/schema.sql"
 mysql -uroot -p --default-character-set=utf8mb4 incident_triage_dev -e "source sql/seed.sql"
 
-# 2. 环境变量（可参照 .env.example）
-$env:SPRING_PROFILES_ACTIVE = 'dev'
-$env:DB_URL      = 'jdbc:mysql://127.0.0.1:3306/incident_triage_dev?serverTimezone=UTC&useSSL=false&characterEncoding=utf8&allowPublicKeyRetrieval=true'
-$env:DB_USERNAME = 'root'
-$env:DB_PASSWORD = '你的口令'
+# 2. 首次创建配置文件，按实际数据库账号和密码编辑后保存
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+notepad.exe .env
 
 # 3. 构建与测试
 mvn clean verify
@@ -83,7 +94,6 @@ curl.exe -s http://localhost:9001/api/health
 
 - **端口**：`dev` profile 默认 **9001**（Windows 的 8080 位于系统保留端口段，绑定会报 10013），可用 `SERVER_PORT` 覆盖。
 - **接口文档**：dev 环境 Knife4j 位于 `http://localhost:9001/doc.html`。
-- **演示账号**：`r1`/`r2`（上报人）、`a1`/`a2`（评估师）、`m1`/`m2`（管理员），口令统一 `Passw0rd!2026`，**仅限隔离的开发环境**。
 - **生产部署**：`SPRING_PROFILES_ACTIVE=prod`，`JWT_SECRET` 必须注入（Base64 编码、解码后 ≥32 字节，未注入则启动失败）；只执行 `schema.sql`，**不得执行 `seed.sql`**。
 - **时间口径**：库内 `DATETIME(6)` 按 UTC 语义存储，服务层取当前时间须注入 `Clock`（见 `TimeConfig`），禁止直接 `LocalDateTime.now()`。
 - **日志编码**：Windows 控制台默认代码页为 GBK（936），而 Spring Boot 的 logback 控制台输出默认是 UTF-8，不处理时日志中文乱码（表现为 `鏈彂鐜?` 之类）。
@@ -103,7 +113,7 @@ curl.exe -s http://localhost:9001/api/health
 
   Linux / 容器环境均为 UTF-8，无需上述处理。
 - **端口占用**：若报 `Web server failed to start. Port 9001 was already in use`，用 `Get-NetTCPConnection -State Listen -LocalPort 9001 | Select-Object OwningProcess` 查出 PID 后 `Stop-Process -Id <PID> -Force`。
-- **演示账号口令**：README 与 `.env.example` 里的 `你的口令` / `change-me` 均为占位符，必须替换为真实口令，否则应用能启动但数据库连接失败，`/api/health` 返回 `DOWN`。
+- **数据库口令**：将 `.env` 中的 `change-me` 替换为实际数据库口令，否则数据库连接失败，`/api/health` 返回 `DOWN`。
 
 ### 确认 MySQL 服务端版本
 

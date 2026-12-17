@@ -35,6 +35,10 @@ public class AdminAudit {
                 "scoreMax", "slaResolveHours", "aiPromptHint");
     }
 
+    public void localRule(Object before, Object after) {
+        append("LOCAL_RULE", 1L, before, after, "assetScores", "signalTiers");
+    }
+
     private void append(String type, long id, Object before, Object after, String... fields) {
         ObjectNode next = json.valueToTree(after);
         next.retain(fields);
