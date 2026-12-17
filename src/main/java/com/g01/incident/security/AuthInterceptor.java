@@ -71,7 +71,7 @@ public class AuthInterceptor implements HandlerInterceptor {
             throw new BusinessException(ErrorCode.AUTH_FAILED);
         }
         enforceRole(handlerMethod, state.role());
-        UserContext.set(new UserContext.LoginUser(userId, state.username(), state.role()));
+        UserContext.set(new UserContext.LoginUser(userId, state.username(), state.role(), state.tokenVersion()));
         return true;
     }
 

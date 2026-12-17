@@ -14,7 +14,7 @@ public final class UserContext {
     private UserContext() {
     }
 
-    public record LoginUser(Long userId, String username, UserRole role) {
+    public record LoginUser(Long userId, String username, UserRole role, int tokenVersion) {
     }
 
     public static void set(LoginUser loginUser) {

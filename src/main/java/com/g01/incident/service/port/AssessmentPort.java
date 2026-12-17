@@ -16,6 +16,9 @@ public interface AssessmentPort {
      */
     AssessmentOutcome evaluate(long assetId, String title, String description);
 
+    /** 历史工单可在资产停用后复评。 */
+    AssessmentOutcome reassess(long assetId, String title, String description);
+
     /**
      * 在当前事务内落库一条评估记录，返回含自增主键的完整视图。
      *

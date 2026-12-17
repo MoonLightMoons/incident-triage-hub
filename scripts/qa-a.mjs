@@ -6,6 +6,8 @@ import { randomBytes } from 'node:crypto'
 import { resolve, join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 
+import { startModel, testAssessment } from './qa-ai.mjs'
+const model = await startModel()
 const dir = mkdtempSync(resolve('target/qa-'))
 const docker = process.argv[2] === '--docker'
 const password = docker ? randomBytes(24).toString('hex') : ''
@@ -221,14 +223,16 @@ try {
         '--server.port='+port,'--spring.profiles.active=dev',
         '--spring.datasource.url=jdbc:mysql://127.0.0.1:'+dbPort+'/qa?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false',
         '--spring.datasource.username=root'],
-        {...options,env:{...process.env,DB_PASSWORD:password,AI_BASE_URL:'',AI_MODEL:'',AI_API_KEY:'',JWT_SECRET:randomBytes(32).toString('base64')}})
+        {...options,env:{...process.env,DB_PASSWORD:password,...model.env,JWT_SECRET:randomBytes(32).toString('base64')}})
     await ready(app,async()=> (await fetch('http://127.0.0.1:'+port+'/api/health')).ok)
     const { testIncidents } = await import('./qa-incidents.mjs')
+    await testAssessment({login,get,put,post,query},model.state)
     await testIncidents({login,get,put,post,query})
     query(file('schema')+'\n'+file('seed'))
     await test()
     assert(!readFileSync(join(dir,'server.log'),'utf8').includes(demo))
 } finally {
+    model.stop()
     if (app?.exitCode===null) app.kill()
     if (container) execFileSync('docker',['rm','-fv',container])
     if (db?.exitCode===null && resolve(sql("SELECT REPLACE(@@datadir,CHAR(92),'/')"))===resolve(dir,'data')) await stop()

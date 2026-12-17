@@ -16,21 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-/**
- * {@link AssessmentPort} 的正式实现：本地规则引擎（成员 B）。
- *
- * <p>对应 ASM-02／ASM-04：正式上报时必须独立生成并落库首次评估，且主表的
- * 初始建议等级与影响分同步自该首次评估。当前未接入外部模型，因此
- * {@code engine_type} 恒为 {@code RULE_FALLBACK}；接入大模型后应在
- * {@link #evaluate} 中先尝试外部调用，失败或命中敏感内容时再回落到本引擎。
- *
- * <p>事务约定：{@link #record} 与 {@link #markAdopted} 由工单主线在写事务内调用，
- * 使用默认传播行为与工单、状态日志共享同一事务；{@link #evaluate} 只在事务外调用。
- *
- * <p><b>资产启用状态由调用方负责：</b>按 QA-09，停用资产只拦截"新上报"和"上报前预评估"，
- * 历史工单仍允许复评。因此 {@link #evaluate} 不拒绝停用资产，改为在 {@code IncidentRegistrationTx}
- * （上报）与未来的预览接口中各自校验，避免复评路径被误拦。
- */
+/** 新建与预览限定启用资产，历史复评允许停用资产。三者共用同一评估流程。 */
 @Service
 public class RuleBasedAssessmentService implements AssessmentPort {
 
@@ -40,12 +26,24 @@ public class RuleBasedAssessmentService implements AssessmentPort {
 
     private final CollaborationMapper collaborationMapper;
 
-    public RuleBasedAssessmentService(CollaborationMapper collaborationMapper) {
+    private final ExternalModel model;
+
+    public RuleBasedAssessmentService(CollaborationMapper collaborationMapper, ExternalModel model) {
+        this.model = model;
         this.collaborationMapper = collaborationMapper;
     }
 
     @Override
     public AssessmentOutcome evaluate(long assetId, String title, String description) {
+        return assess(assetId, title, description, false);
+    }
+
+    @Override
+    public AssessmentOutcome reassess(long assetId, String title, String description) {
+        return assess(assetId, title, description, true);
+    }
+
+    private AssessmentOutcome assess(long assetId, String title, String description, boolean historical) {
         long startedAt = System.nanoTime();
 
         AssetRow asset = collaborationMapper.selectAssetById(assetId);
@@ -54,6 +52,17 @@ public class RuleBasedAssessmentService implements AssessmentPort {
         }
 
         int criticality = asset.getCriticality() == null ? 1 : asset.getCriticality();
+        if (!historical && !Integer.valueOf(1).equals(asset.getStatus())) {
+            throw BusinessException.of(ErrorCode.PARAM_INVALID, "资产已停用");
+        }
+        boolean sensitive = SensitiveTextDetector.containsSensitive(title, description);
+        var suggestion = sensitive ? null : model.suggest(title, description, criticality);
+        if (suggestion != null && suggestion.severity().equals(
+                collaborationMapper.selectSeverityCodeByScore(suggestion.score()))) {
+            return new AssessmentOutcome("LLM_API", suggestion.model(), suggestion.severity(), suggestion.score(),
+                    suggestion.scope(), suggestion.cause(), suggestion.steps(),
+                    (int) ((System.nanoTime() - startedAt) / 1_000_000L));
+        }
         LocalRuleEngine.Outcome outcome = LocalRuleEngine.evaluate(title, description, criticality);
 
         String severity = collaborationMapper.selectSeverityCodeByScore(outcome.impactScore());
@@ -64,8 +73,7 @@ public class RuleBasedAssessmentService implements AssessmentPort {
         }
 
         String mitigationSteps = outcome.mitigationSteps();
-        if (SensitiveTextDetector.containsSensitive(title, description)) {
-            // 当前无外部模型，检测结果只用于留痕；接入模型后此处即"禁止外发"的判定点
+        if (sensitive) {
             log.info("评估文本含敏感内容，已强制使用本地规则（不外发）");
             mitigationSteps = mitigationSteps + SENSITIVE_NOTICE;
         }
