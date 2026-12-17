@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto'
 import { resolve, join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 
+import { testStats } from './qa-stats.mjs'
 import { startModel, testAssessment } from './qa-ai.mjs'
 const model = await startModel()
 const dir = mkdtempSync(resolve('target/qa-'))
@@ -226,6 +227,7 @@ try {
         {...options,env:{...process.env,DB_PASSWORD:password,...model.env,JWT_SECRET:randomBytes(32).toString('base64')}})
     await ready(app,async()=> (await fetch('http://127.0.0.1:'+port+'/api/health')).ok)
     const { testIncidents } = await import('./qa-incidents.mjs')
+    await testStats({login,get,post,query})
     await testAssessment({login,get,put,post,query},model.state)
     await testIncidents({login,get,put,post,query})
     query(file('schema')+'\n'+file('seed'))
