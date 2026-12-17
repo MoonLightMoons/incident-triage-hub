@@ -1,12 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<!--
-  跨模块引用 SQL（成员 B 维护，见 CollaborationMapper 的说明）。
-
-  评估记录与处置记录属于成员 C 的主责表：这里只在 B 的主线事务中做「最小的临时读写」，
-  等 C 提供 AssessmentPort / ActionPort 的正式实现后，可整体删除本文件中第 4 节之后的内容。
--->
 <mapper namespace="com.g01.incident.mapper.CollaborationMapper">
 
     <!-- ============ 1. 资产（成员 A）：只读 ============ -->
@@ -48,7 +42,7 @@
         LIMIT 1
     </select>
 
-    <!-- ============ 3. 评估记录（成员 C）：临时读写 ============ -->
+    <!-- ============ 3. 评估记录读写 ============ -->
 
     <insert id="insertAssessment" useGeneratedKeys="true" keyProperty="id"
             parameterType="com.g01.incident.model.row.AssessmentInsertRow">
@@ -109,7 +103,7 @@
         WHERE id = #{assessmentId}
     </update>
 
-    <!-- ============ 4. 处置记录（成员 C）：临时写入 ============ -->
+    <!-- ============ 4. 处置记录写入 ============ -->
 
     <insert id="insertAction" useGeneratedKeys="true" keyProperty="id"
             parameterType="com.g01.incident.model.row.ActionInsertRow">

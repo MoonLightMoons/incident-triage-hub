@@ -3,7 +3,7 @@ package com.g01.incident.model.row;
 import java.time.LocalDateTime;
 
 /**
- * 处置记录写入行（临时实现使用：成员 C 交付后由其自己的实体替代）。
+ * 处置记录写入行。
  */
 public class ActionInsertRow {
 

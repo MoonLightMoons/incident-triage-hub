@@ -3,7 +3,7 @@ package com.g01.incident.model.row;
 import java.time.LocalDateTime;
 
 /**
- * 评估记录写入行（临时实现使用：成员 C 交付后由其自己的实体替代）。
+ * 评估记录写入行。
  *
  * <p>{@code id} 由数据库自增回填，见 {@code CollaborationMapper.insertAssessment}。
  */

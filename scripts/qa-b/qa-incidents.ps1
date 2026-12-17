@@ -170,7 +170,7 @@ Check 'QA-17' '失败方未残留（版本 1、仅一个处理人）' ($state7 -
 
 Write-Host "`n=== QA-18 事务回滚（定向注入：状态日志表不可写）===" -ForegroundColor Cyan
 # 故障注入会临时改动表结构，只允许在独立验收库执行；开发库上一律跳过并说明原因。
-if ($Db -eq 'incident_triage_dev') {
+if ($Db -cne 'incident_triage_qa') {
     Write-Host "  [SKIP] 故障注入仅允许在独立验收库执行（当前为 $Db）。" -ForegroundColor Yellow
     Write-Host "         创建 incident_triage_qa 并设置 QA_DB 后，本项会自动执行。" -ForegroundColor Yellow
 } else {
@@ -184,7 +184,7 @@ if ($Db -eq 'incident_triage_dev') {
         $injectCreate = Call 'POST' '/api/incidents' $r1 @{ title = "$RunId 注入-上报"; description = '整体回滚'; assetId = 1; occurredAt = (NowUtc) }
     } finally {
         # 无论请求是否异常，都必须把表名改回去，否则后续工单流转会全部失败
-        SqlSafe "RENAME TABLE $halt TO biz_incident_status_log;"
+        Sql "RENAME TABLE $halt TO biz_incident_status_log;"
     }
     $restored = Sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$Db' AND table_name='biz_incident_status_log';"
     $after = Sql "SELECT CONCAT((SELECT COUNT(*) FROM biz_incident),'/',(SELECT COUNT(*) FROM biz_ai_assessment),'/',(SELECT COUNT(*) FROM biz_incident_status_log));"
@@ -200,7 +200,7 @@ if ($Db -eq 'incident_triage_dev') {
         Sql "RENAME TABLE biz_incident_status_log TO $halt;"
         $injectSubmit = Call 'POST' "/api/incidents/$id8/submit-verify" $a1 @{ version = 2; repairSummary = '尝试修复'; verifyMethod = '登录'; expectedResult = '正常' }
     } finally {
-        SqlSafe "RENAME TABLE $halt TO biz_incident_status_log;"
+        Sql "RENAME TABLE $halt TO biz_incident_status_log;"
     }
     $restored2 = Sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$Db' AND table_name='biz_incident_status_log';"
     $state8 = Sql "SELECT CONCAT(status,'/',version) FROM biz_incident WHERE id=$id8;"
