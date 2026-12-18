@@ -3,6 +3,7 @@ package com.g01.incident.foundation;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.g01.incident.foundation.Models.LocalRuleChange;
+import com.g01.incident.service.assessment.PreviewAssessmentCache;
 import com.g01.incident.service.rule.LocalRuleEngine;
 import java.util.List;
 import org.slf4j.Logger;
@@ -11,6 +12,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 本地规则评分配置服务：支持查询与管理员修改资产重要度基础分及信号词加分档位，
@@ -25,11 +28,14 @@ public class LocalRuleService {
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final AdminAudit audit;
+    private final PreviewAssessmentCache previewCache;
 
-    public LocalRuleService(JdbcTemplate db, ObjectMapper json, AdminAudit audit) {
+    public LocalRuleService(JdbcTemplate db, ObjectMapper json, AdminAudit audit,
+                            PreviewAssessmentCache previewCache) {
         this.db = db;
         this.json = json;
         this.audit = audit;
+        this.previewCache = previewCache;
     }
 
     @Transactional(readOnly = true)
@@ -70,6 +76,16 @@ public class LocalRuleService {
                 ON DUPLICATE KEY UPDATE config_json = VALUES(config_json), updated_at = UTC_TIMESTAMP(6)
                 """, SINGLETON_ID, payload);
         audit.localRule(before, next);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    previewCache.clear();
+                }
+            });
+        } else {
+            previewCache.clear();
+        }
         return next;
     }
 

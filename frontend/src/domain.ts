@@ -91,6 +91,12 @@ export interface LlmConfigView {
   systemPrompt: string
   source: string
 }
+export interface LlmConnectionTestResult {
+  ok: boolean
+  modelName: string
+  latencyMs: number
+  message: string
+}
 export interface DiscussionItem {
   id: number
   role: 'USER' | 'ASSISTANT'

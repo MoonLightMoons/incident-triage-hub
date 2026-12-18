@@ -301,4 +301,23 @@ class ExternalModelTest {
         assertNull(disabled.suggest("异常", "描述", "教务", 3));
         assertNull(noKey.suggest("异常", "描述", "教务", 3));
     }
+
+    @Test
+    @DisplayName("模型连通性测试：成功返回耗时，失败脱敏错误信息且不泄露密钥")
+    void testConnectionReportsLatencyAndRedactsSecrets() throws Exception {
+        String okBase = startServer(200, openAiEnvelope("OK"), null);
+        ExternalModel model = new ExternalModel(mockCatalog(), MAPPER, config(okBase, "sk-secret1234567890", ""));
+
+        ExternalModel.ConnectionTestResult ok = model.testConnection(config(okBase, "sk-secret1234567890", ""));
+        assertTrue(ok.ok());
+        assertEquals("demo-model", ok.modelName());
+        assertTrue(ok.message().contains("OK"));
+
+        server.stop(0);
+        String failBase = startServer(401, "{\"error\":\"Invalid key sk-secret1234567890\"}", null);
+        ExternalModel.ConnectionTestResult fail = model.testConnection(config(failBase, "sk-secret1234567890", ""));
+        assertTrue(!fail.ok());
+        assertTrue(fail.message().contains("连接失败"));
+        assertTrue(!fail.message().contains("sk-secret1234567890"));
+    }
 }

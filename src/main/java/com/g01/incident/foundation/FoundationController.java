@@ -6,6 +6,7 @@ import com.g01.incident.common.enums.UserRole;
 import com.g01.incident.foundation.Models.*;
 import com.g01.incident.security.RequireRole;
 import com.g01.incident.security.UserContext;
+import com.g01.incident.service.assessment.ExternalModel;
 import com.g01.incident.service.rule.LocalRuleEngine;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -23,13 +24,16 @@ public class FoundationController {
     private final CatalogService catalog;
     private final LocalRuleService localRules;
     private final LlmConfigService llmConfig;
+    private final ExternalModel externalModel;
 
     public FoundationController(AccountService accounts, CatalogService catalog,
-                                LocalRuleService localRules, LlmConfigService llmConfig) {
+                                LocalRuleService localRules, LlmConfigService llmConfig,
+                                ExternalModel externalModel) {
         this.accounts = accounts;
         this.catalog = catalog;
         this.localRules = localRules;
         this.llmConfig = llmConfig;
+        this.externalModel = externalModel;
     }
 
     @PostMapping("/auth/register")
@@ -128,5 +132,11 @@ public class FoundationController {
     @RequireRole(ADMIN)
     public Result<LlmConfigView> updateLlmConfig(@Valid @RequestBody LlmConfigChange body) {
         return Result.ok(llmConfig.update(body));
+    }
+
+    @PostMapping("/llm-config/test")
+    @RequireRole(ADMIN)
+    public Result<ExternalModel.ConnectionTestResult> testLlmConfig(@Valid @RequestBody LlmConfigChange body) {
+        return Result.ok(externalModel.testConnection(llmConfig.resolveForTest(body)));
     }
 }

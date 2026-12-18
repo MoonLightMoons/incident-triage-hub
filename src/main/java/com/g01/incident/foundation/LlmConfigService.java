@@ -5,6 +5,7 @@ import com.g01.incident.exception.BusinessException;
 import com.g01.incident.foundation.Models.LlmConfigChange;
 import com.g01.incident.foundation.Models.LlmConfigView;
 import com.g01.incident.security.SecretCipher;
+import com.g01.incident.service.assessment.PreviewAssessmentCache;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
@@ -16,6 +17,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 外部 LLM 动态配置服务：支持管理员在页面实时调整接口地址、模型、采样温度、超时及自定义系统提示词。
@@ -62,12 +65,14 @@ public class LlmConfigService {
     private final JdbcTemplate db;
     private final AdminAudit audit;
     private final SecretCipher cipher;
+    private final PreviewAssessmentCache previewCache;
     private final RuntimeConfig envFallback;
     private volatile RuntimeConfig cached;
 
     public LlmConfigService(JdbcTemplate db,
                             AdminAudit audit,
                             SecretCipher cipher,
+                            PreviewAssessmentCache previewCache,
                             @Value("${AI_BASE_URL:}") String envBase,
                             @Value("${AI_API_KEY:}") String envKey,
                             @Value("${AI_MODEL:}") String envModel,
@@ -76,6 +81,7 @@ public class LlmConfigService {
         this.db = db;
         this.audit = audit;
         this.cipher = cipher;
+        this.previewCache = previewCache;
         String base = envBase == null ? "" : envBase.strip();
         String key = envKey == null ? "" : envKey.strip();
         String model = envModel == null ? "" : envModel.strip();
@@ -198,8 +204,65 @@ public class LlmConfigService {
             );
             audit.llmConfig(beforeView, nextView);
         }
-        cached = next;
+        Runnable applyAfterCommit = () -> {
+            cached = next;
+            previewCache.clear();
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    applyAfterCommit.run();
+                }
+            });
+        } else {
+            applyAfterCommit.run();
+        }
         return nextView;
+    }
+
+    /** 解析待测试的模型配置（支持直接使用表单中尚未保存的参数；留空 API Key 时复用已存密钥，不落库）。 */
+    @Transactional(readOnly = true)
+    public RuntimeConfig resolveForTest(LlmConfigChange input) {
+        RuntimeConfig current = load(false);
+        if (input == null) {
+            return current;
+        }
+        String nextKey;
+        if (Boolean.TRUE.equals(input.clearApiKey())) {
+            nextKey = "";
+        } else if (input.apiKey() != null && !input.apiKey().isBlank()) {
+            nextKey = input.apiKey();
+        } else {
+            nextKey = current.apiKey() == null ? "" : current.apiKey();
+        }
+        String baseUrl = input.baseUrl() == null ? "" : input.baseUrl();
+        if (baseUrl.endsWith("/")) {
+            baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
+        }
+        String modelName = input.modelName() == null ? "" : input.modelName();
+        if (baseUrl.isBlank()) {
+            throw BusinessException.of(ErrorCode.PARAM_INVALID, "测试连接前请填写服务地址（baseUrl）");
+        }
+        validateUrl(baseUrl);
+        if (modelName.isBlank()) {
+            throw BusinessException.of(ErrorCode.PARAM_INVALID, "测试连接前请填写模型名称");
+        }
+        if (nextKey.isBlank()) {
+            throw BusinessException.of(ErrorCode.PARAM_INVALID, "测试连接前请配置 API Key");
+        }
+        return new RuntimeConfig(
+                true,
+                baseUrl,
+                nextKey,
+                modelName,
+                input.temperature(),
+                input.maxTokens(),
+                input.connectTimeoutMs(),
+                input.readTimeoutMs(),
+                input.systemPrompt() == null ? "" : input.systemPrompt(),
+                "TEST"
+        );
     }
 
     private RuntimeConfig load(boolean lock) {

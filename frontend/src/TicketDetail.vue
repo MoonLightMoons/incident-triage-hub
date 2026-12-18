@@ -126,17 +126,24 @@ let timelineSeq = 0
 
 async function fetchLatestRepair(targetUrl: string, seq: number) {
   try {
-    let pageData = await api<Page<Entry>>(targetUrl + '/timeline', 'GET', { page: 1, size: 50 })
+    const first = await api<Page<Entry>>(targetUrl + '/timeline', 'GET', { page: 1, size: 50 })
     if (seq !== detailSeq) return
-    if (pageData.total > pageData.size) {
-      const lastPage = Math.ceil(pageData.total / pageData.size)
-      pageData = await api<Page<Entry>>(targetUrl + '/timeline', 'GET', { page: lastPage, size: 50 })
+    const totalPages = Math.max(1, Math.ceil(first.total / first.size))
+    for (let page = totalPages; page >= 1; page--) {
+      const pageData =
+        page === 1
+          ? first
+          : await api<Page<Entry>>(targetUrl + '/timeline', 'GET', { page, size: 50 })
       if (seq !== detailSeq) return
+      const repairs = pageData.items.filter(
+        (e) => e.entryType === 'ACTION' && (e.verifyMethod || e.actionType === 'REPAIR'),
+      )
+      if (repairs.length) {
+        latestRepair.value = repairs.at(-1)
+        return
+      }
     }
-    const repairs = pageData.items.filter(
-      (e) => e.entryType === 'ACTION' && (e.verifyMethod || e.actionType === 'REPAIR'),
-    )
-    latestRepair.value = repairs.at(-1)
+    latestRepair.value = undefined
   } catch {
     // 辅助信息拉取失败不阻断主详情展示
   }

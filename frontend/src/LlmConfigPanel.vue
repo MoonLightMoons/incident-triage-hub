@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { Sparkles, Save, RotateCcw, KeyRound, Trash2 } from 'lucide-vue-next'
+import { Sparkles, Save, RotateCcw, KeyRound, Trash2, PlugZap } from 'lucide-vue-next'
 import { api, useSession, useTask, tell } from './api'
-import type { LlmConfigView } from './domain'
+import type { LlmConfigView, LlmConnectionTestResult } from './domain'
 
 const session = useSession()
 const admin = computed(() => session.role === 'ADMIN')
@@ -10,6 +10,8 @@ const { run, busy } = useTask()
 
 const saved = ref<LlmConfigView>()
 const loading = ref(false)
+const testing = ref(false)
+const testResult = ref<LlmConnectionTestResult>()
 const loadError = ref('')
 const formError = ref('')
 
@@ -77,23 +79,75 @@ function revert() {
   if (!saved.value) return
   hydrate(saved.value)
   formError.value = ''
+  testResult.value = undefined
+}
+
+function buildPayload() {
+  const parsedMax = maxTokens.value.trim() === '' ? null : Number(maxTokens.value)
+  if (parsedMax !== null && (!Number.isInteger(parsedMax) || parsedMax < 64 || parsedMax > 32768)) {
+    formError.value = '最大输出 Token 必须为 64–32768 的整数（或留空）'
+    return null
+  }
+  return {
+    enabled: enabled.value,
+    baseUrl: baseUrl.value.trim(),
+    apiKey: apiKey.value.trim() || null,
+    clearApiKey: clearApiKey.value,
+    modelName: modelName.value.trim(),
+    temperature: Number(temperature.value),
+    maxTokens: parsedMax,
+    connectTimeoutMs: Number(connectTimeoutMs.value),
+    readTimeoutMs: Number(readTimeoutMs.value),
+    systemPrompt: systemPrompt.value.trim(),
+  }
+}
+
+async function testConnection() {
+  if (testing.value || busy.value) return
+  formError.value = ''
+  testResult.value = undefined
+  const payload = buildPayload()
+  if (!payload) return
+  const hasFinalKey =
+    !clearApiKey.value && (apiKey.value.trim() !== '' || Boolean(saved.value?.apiKeyConfigured))
+  if (!payload.baseUrl) {
+    formError.value = '测试连接前请填写服务地址（Base URL）'
+    return
+  }
+  if (!payload.modelName) {
+    formError.value = '测试连接前请填写模型名称'
+    return
+  }
+  if (!hasFinalKey) {
+    formError.value = '测试连接前请配置 API Key'
+    return
+  }
+
+  testing.value = true
+  try {
+    const res = await api<LlmConnectionTestResult>('/llm-config/test', 'POST', payload)
+    testResult.value = res
+    tell(res.ok ? `模型连通正常（${res.latencyMs} ms）` : res.message, !res.ok)
+  } catch (e) {
+    formError.value = e instanceof Error ? e.message : '测试连接失败'
+  } finally {
+    testing.value = false
+  }
 }
 
 function saveConfig() {
   formError.value = ''
-  const parsedMax = maxTokens.value.trim() === '' ? null : Number(maxTokens.value)
-  if (parsedMax !== null && (!Number.isInteger(parsedMax) || parsedMax < 64 || parsedMax > 32768)) {
-    formError.value = '最大输出 Token 必须为 64–32768 的整数（或留空）'
-    return
-  }
+  testResult.value = undefined
+  const payload = buildPayload()
+  if (!payload) return
   const hasFinalKey =
     !clearApiKey.value && (apiKey.value.trim() !== '' || Boolean(saved.value?.apiKeyConfigured))
   if (enabled.value) {
-    if (!baseUrl.value.trim()) {
+    if (!payload.baseUrl) {
       formError.value = '启用外部模型时必须填写服务地址（Base URL）'
       return
     }
-    if (!modelName.value.trim()) {
+    if (!payload.modelName) {
       formError.value = '启用外部模型时必须填写模型名称'
       return
     }
@@ -105,18 +159,7 @@ function saveConfig() {
 
   run(
     async () => {
-      const updated = await api<LlmConfigView>('/llm-config', 'PUT', {
-        enabled: enabled.value,
-        baseUrl: baseUrl.value.trim(),
-        apiKey: apiKey.value.trim() || null,
-        clearApiKey: clearApiKey.value,
-        modelName: modelName.value.trim(),
-        temperature: Number(temperature.value),
-        maxTokens: parsedMax,
-        connectTimeoutMs: Number(connectTimeoutMs.value),
-        readTimeoutMs: Number(readTimeoutMs.value),
-        systemPrompt: systemPrompt.value.trim(),
-      })
+      const updated = await api<LlmConfigView>('/llm-config', 'PUT', payload)
       saved.value = updated
       hydrate(updated)
       tell('AI 模型配置已保存并立即生效')
@@ -156,8 +199,18 @@ function saveConfig() {
       </div>
 
       <div v-if="formError" class="alert" role="alert">{{ formError }}</div>
+      <div
+        v-if="testResult"
+        class="test-result"
+        :class="testResult.ok ? 'ok' : 'fail'"
+        role="status"
+      >
+        <strong>{{ testResult.ok ? '连通测试通过' : '连通测试失败' }}</strong>
+        <span>{{ testResult.message }}</span>
+        <small class="mono">{{ testResult.modelName }} · {{ testResult.latencyMs }} ms</small>
+      </div>
 
-      <fieldset class="stack" :disabled="!admin || busy">
+      <fieldset class="stack" :disabled="!admin || busy || testing">
         <label class="toggle-row">
           <input type="checkbox" v-model="enabled" />
           <span>
@@ -265,11 +318,14 @@ function saveConfig() {
           ></textarea>
         </label>
 
-        <div v-if="admin" class="row" style="justify-content: flex-end">
-          <button type="button" class="minor" :disabled="busy || !dirty" @click="revert">
+        <div v-if="admin" class="row" style="justify-content: flex-end; flex-wrap: wrap">
+          <button type="button" class="minor" :disabled="busy || testing" @click="testConnection">
+            <PlugZap />{{ testing ? '测试中…' : '测试连接' }}
+          </button>
+          <button type="button" class="minor" :disabled="busy || testing || !dirty" @click="revert">
             <RotateCcw />还原
           </button>
-          <button class="primary" :disabled="busy || !dirty">
+          <button class="primary" :disabled="busy || testing || !dirty">
             <Save />{{ busy ? '保存中…' : '保存模型配置' }}
           </button>
         </div>
@@ -301,6 +357,30 @@ function saveConfig() {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
+}
+.test-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  border: 1px solid transparent;
+}
+.test-result.ok {
+  background: #edf9f3;
+  border-color: #a9dec2;
+  color: #145b39;
+}
+.test-result.fail {
+  background: #fff1f0;
+  border-color: #f3b5b0;
+  color: #9e2621;
+}
+.test-result small {
+  margin-left: auto;
+  opacity: 0.8;
 }
 @media (max-width: 960px) {
   .param-grid {

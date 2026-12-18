@@ -274,7 +274,7 @@ public class AiDiscussionService {
                         + "- **处置建议**：%s",
                 reasonHint, matched, severity, local.impactScore(),
                 local.affectedScope(), local.rootCauseGuess(), steps);
-        return new FallbackResult(markdown, outcome);
+        return new FallbackResult(truncate(markdown, 3900), outcome);
     }
 
     private static void sendEvent(SseEmitter emitter, AtomicBoolean disconnected, String name, Object data) {
@@ -369,7 +369,7 @@ public class AiDiscussionService {
             ps.setLong(1, incidentId);
             ps.setString(2, role);
             ps.setLong(3, operatorId);
-            ps.setString(4, content);
+            ps.setString(4, truncate(content, 4000));
             if (assessmentId == null) ps.setNull(5, java.sql.Types.BIGINT); else ps.setLong(5, assessmentId);
             if (engineType == null) ps.setNull(6, java.sql.Types.VARCHAR); else ps.setString(6, engineType);
             if (modelName == null) ps.setNull(7, java.sql.Types.VARCHAR); else ps.setString(7, modelName);
@@ -390,6 +390,11 @@ public class AiDiscussionService {
         if (item == null) throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
         if (user.role() == UserRole.REPORTER) throw new BusinessException(ErrorCode.ROLE_FORBIDDEN);
         guard.assertViewable(item, user.role(), user.userId());
+    }
+
+    private static String truncate(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, max);
     }
 
     private void checkDiscussable(Incident item, UserContext.LoginUser user) {

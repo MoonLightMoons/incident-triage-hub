@@ -1,6 +1,6 @@
 # T12｜API 契约
 
-已实现 38 个接口。业务规则见[需求规格](requirements.md)。
+已实现 39 个接口。业务规则见[需求规格](requirements.md)。
 
 ## 1. 公共约定
 
@@ -45,7 +45,7 @@
 | 04 | `GET /api/auth/profile` | 登录 | 本人 `{id, username, realName, role, department, phone, status}`。 |
 | 05 | `PUT /api/auth/password` | 登录 | `oldPassword, newPassword`；旧密码错误 `40001`，成功返回 null 并使旧令牌失效。 |
 
-## 3. 用户与主数据（13 个）
+## 3. 用户与主数据（14 个）
 
 | # | 方法与路径 | 权限 | 入参与返回 |
 | --- | --- | --- | --- |
@@ -62,6 +62,7 @@
 | 34 | `PUT /api/local-rules` | M | 整组更新资产重要度 1–5 基础分（0–100）及信号词加分档位（最多 20 档、加分 1–100、跨档关键词全局去重），按加分降序保存并返回；与管理审计同事务。 |
 | 35 | `GET /api/llm-config` | 登录 | 外部 LLM 动态配置脱敏视图 `{enabled, baseUrl, apiKeyConfigured, apiKeyMasked, modelName, temperature, maxTokens, connectTimeoutMs, readTimeoutMs, systemPrompt, source}`，不回显明文密钥。 |
 | 36 | `PUT /api/llm-config` | M | 更新外部 LLM 动态配置并热生效（`apiKey` 留空保留原密钥，`clearApiKey: true` 清除密钥）；脱敏记录写入管理审计，同事务提交。 |
+| 39 | `POST /api/llm-config/test` | M | 按当前表单或已存配置探测外部模型连通性（不落库、不暴露密钥），返回 `{ok, modelName, latencyMs, message}`。 |
 
 调整分数时，`scoreBands` 数组中 P0–P3 各出现一次，每项为 `{severityCode, scoreMin, scoreMax}`。整组校验及保存，禁止单独修改某档上下边界。
 

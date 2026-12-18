@@ -5,10 +5,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.g01.incident.foundation.CatalogService;
 import com.g01.incident.foundation.LlmConfigService;
 import com.g01.incident.foundation.LlmConfigService.RuntimeConfig;
+import com.g01.incident.foundation.LocalRuleService;
 import com.g01.incident.foundation.Models.Rule;
 import com.g01.incident.service.rule.LocalRuleEngine;
 import com.g01.incident.service.rule.SensitiveTextDetector;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +19,8 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
@@ -26,8 +31,10 @@ import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.reactive.JdkClientHttpConnector;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.reactive.function.client.WebClient;
 
 /**
  * 外部大模型评估与多轮流式讨论客户端（基于 Spring AI 1.0.3 OpenAI ChatClient）。
@@ -36,14 +43,18 @@ import org.springframework.web.client.RestClient;
  * 多轮讨论直接输出纯净 Markdown，通过末尾轻量标记携带结构化评估，避免大 JSON 被截断并原生支持 SSE 流式输出。
  */
 @Component
-class ExternalModel {
+public class ExternalModel {
 
+    private static final Logger log = LoggerFactory.getLogger(ExternalModel.class);
     static final String ASSESSMENT_START = "<!--ASSESSMENT_JSON-->";
     static final String ASSESSMENT_END = "<!--/ASSESSMENT_JSON-->";
     private static final Pattern SCORE_IN_TEXT = Pattern.compile("(?:影响分|评分|得分)[^\\d]{0,8}(\\d{1,3})");
     private static final Pattern SEVERITY_IN_TEXT = Pattern.compile("\\b(P[0-3])\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern JSON_SCORE_FIELD = Pattern.compile("\"impactScore\"\\s*:\\s*\"?(\\d{1,3}(?:\\.\\d+)?)\"?");
     private static final Pattern JSON_SEVERITY_FIELD = Pattern.compile("\"suggestedSeverity\"\\s*:\\s*\"(P[0-3])\"", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SECRET_IN_LOG = Pattern.compile("(?i)(Bearer\\s+[A-Za-z0-9._\\-]+|sk-[A-Za-z0-9_\\-]{6,})");
+
+    public record ConnectionTestResult(boolean ok, String modelName, int latencyMs, String message) {}
 
     record Suggestion(String model, String severity, int score, String scope, String cause, String steps) {}
 
@@ -56,22 +67,30 @@ class ExternalModel {
     private final CatalogService catalog;
     private final ObjectMapper json;
     private final Supplier<RuntimeConfig> configSupplier;
+    private final Supplier<LocalRuleEngine.Config> localRuleSupplier;
     private volatile CachedClient cached;
 
     @Autowired
-    ExternalModel(CatalogService catalog, ObjectMapper mapper, LlmConfigService llmConfigService) {
-        this(catalog, mapper, llmConfigService::getForRuntime);
+    ExternalModel(CatalogService catalog,
+                  ObjectMapper mapper,
+                  LlmConfigService llmConfigService,
+                  LocalRuleService localRuleService) {
+        this(catalog, mapper, llmConfigService::getForRuntime, localRuleService::getForEvaluation);
     }
 
     /** 供单元测试直接注入静态配置使用。 */
     ExternalModel(CatalogService catalog, ObjectMapper mapper, RuntimeConfig fixedConfig) {
-        this(catalog, mapper, () -> fixedConfig);
+        this(catalog, mapper, () -> fixedConfig, LocalRuleEngine::defaultConfig);
     }
 
-    private ExternalModel(CatalogService catalog, ObjectMapper mapper, Supplier<RuntimeConfig> configSupplier) {
+    private ExternalModel(CatalogService catalog,
+                          ObjectMapper mapper,
+                          Supplier<RuntimeConfig> configSupplier,
+                          Supplier<LocalRuleEngine.Config> localRuleSupplier) {
         this.catalog = catalog;
         this.json = mapper;
         this.configSupplier = configSupplier;
+        this.localRuleSupplier = localRuleSupplier;
     }
 
     private CachedClient resolveClient() {
@@ -111,11 +130,16 @@ class ExternalModel {
             factory.setConnectTimeout(cfg.connectTimeoutMs());
             factory.setReadTimeout(cfg.readTimeoutMs());
 
+            HttpClient jdkHttp = HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofMillis(cfg.connectTimeoutMs()))
+                    .build();
+
             OpenAiApi openAiApi = OpenAiApi.builder()
                     .baseUrl(normalizedBase)
                     .completionsPath("/chat/completions")
                     .apiKey(key)
                     .restClientBuilder(RestClient.builder().requestFactory(factory))
+                    .webClientBuilder(WebClient.builder().clientConnector(new JdkClientHttpConnector(jdkHttp)))
                     .build();
 
             OpenAiChatOptions.Builder optBuilder = OpenAiChatOptions.builder()
@@ -133,6 +157,45 @@ class ExternalModel {
             return ChatClient.builder(chatModel).build();
         } catch (IllegalArgumentException invalidConfig) {
             return null;
+        }
+    }
+
+    /** 供管理员在配置页测试当前或未保存的模型连通性（不落库、不暴露密钥）。 */
+    public ConnectionTestResult testConnection(RuntimeConfig cfg) {
+        long startedAt = System.nanoTime();
+        String modelName = cfg == null || cfg.modelName() == null ? "" : cfg.modelName().strip();
+        if (cfg == null) {
+            return new ConnectionTestResult(false, "", 0, "缺少模型配置");
+        }
+        RuntimeConfig probeCfg = new RuntimeConfig(
+                true,
+                cfg.baseUrl(),
+                cfg.apiKey(),
+                cfg.modelName(),
+                0.0,
+                16,
+                cfg.connectTimeoutMs(),
+                cfg.readTimeoutMs(),
+                "",
+                cfg.source()
+        );
+        ChatClient probeClient = buildChatClient(probeCfg);
+        if (probeClient == null) {
+            return new ConnectionTestResult(false, modelName, 0, "服务地址、模型名称或 API Key 配置不完整");
+        }
+        try {
+            String reply = probeClient.prompt()
+                    .user("请仅回复 OK")
+                    .call()
+                    .content();
+            int latencyMs = (int) ((System.nanoTime() - startedAt) / 1_000_000L);
+            String preview = reply == null || reply.isBlank() ? "已响应" : "响应正常：" + truncate(reply.strip(), 40);
+            return new ConnectionTestResult(true, modelName, latencyMs, preview);
+        } catch (Exception ex) {
+            int latencyMs = (int) ((System.nanoTime() - startedAt) / 1_000_000L);
+            String safeErr = sanitizeError(ex);
+            log.warn("外部模型连通性测试失败: model={}, baseUrl={}, error={}", modelName, cfg.baseUrl(), safeErr);
+            return new ConnectionTestResult(false, modelName, latencyMs, "连接失败：" + safeErr);
         }
     }
 
@@ -167,6 +230,8 @@ class ExternalModel {
                     .content();
             return parseLenient(content, resolved.config().modelName(), rules, title, description, criticality);
         } catch (Exception ex) {
+            log.warn("外部模型评估调用失败，已降级本地规则: model={}, baseUrl={}, error={}",
+                    resolved.config().modelName(), resolved.config().baseUrl(), sanitizeError(ex));
             return null;
         }
     }
@@ -195,6 +260,8 @@ class ExternalModel {
             return parseMarkdownDiscussion(content, resolved.config().modelName(), rules, title,
                     description + "\n" + userMessage, criticality);
         } catch (Exception ex) {
+            log.warn("外部模型讨论调用失败，已降级本地规则: model={}, baseUrl={}, error={}",
+                    resolved.config().modelName(), resolved.config().baseUrl(), sanitizeError(ex));
             return null;
         }
     }
@@ -217,18 +284,18 @@ class ExternalModel {
         if (rules.stream().anyMatch(r -> SensitiveTextDetector.containsSensitive(r.severityName(), r.aiPromptHint()))) {
             return null;
         }
+        StringBuilder full = new StringBuilder();
+        StringBuilder pending = new StringBuilder();
+        boolean[] hiddenStarted = {false};
         try {
             List<Message> messages = buildDiscussionMessages(
                     resolved.config(), rules, incidentContext, history, userMessage, includeAssessmentBlock);
-
-            StringBuilder full = new StringBuilder();
-            StringBuilder pending = new StringBuilder();
-            boolean[] hiddenStarted = {false};
 
             Iterable<String> chunks = resolved.client().prompt()
                     .messages(messages)
                     .stream()
                     .content()
+                    .timeout(Duration.ofMillis(resolved.config().readTimeoutMs()))
                     .toIterable();
 
             for (String chunk : chunks) {
@@ -261,6 +328,16 @@ class ExternalModel {
             return parseMarkdownDiscussion(full.toString(), resolved.config().modelName(), rules, title,
                     description + "\n" + userMessage, criticality);
         } catch (Exception ex) {
+            log.warn("外部模型流式讨论异常: model={}, baseUrl={}, streamedChars={}, error={}",
+                    resolved.config().modelName(), resolved.config().baseUrl(), full.length(), sanitizeError(ex));
+            // 若已推过部分可见内容则保留已输出分析，避免前端画面突然被本地规则文案覆盖
+            if (!full.isEmpty()) {
+                if (!hiddenStarted[0] && !pending.isEmpty()) {
+                    onDelta.accept(pending.toString());
+                }
+                return parseMarkdownDiscussion(full.toString(), resolved.config().modelName(), rules, title,
+                        description + "\n" + userMessage, criticality);
+            }
             return null;
         }
     }
@@ -376,7 +453,7 @@ class ExternalModel {
             score = midpointBySeverity(hintSev, rules);
         }
         if (score == null) {
-            score = LocalRuleEngine.evaluate(title, combinedDescription, criticality).impactScore();
+            score = LocalRuleEngine.evaluate(title, combinedDescription, criticality, localRuleSupplier.get()).impactScore();
         }
         String severity = mapSeverity(score, rules, hintSev);
         return new Suggestion(
@@ -402,7 +479,7 @@ class ExternalModel {
                 score = midpointBySeverity(rawSeverity, rules);
             }
             if (score == null) {
-                score = LocalRuleEngine.evaluate(title, description, criticality).impactScore();
+                score = LocalRuleEngine.evaluate(title, description, criticality, localRuleSupplier.get()).impactScore();
             }
             score = Math.max(0, Math.min(100, score));
             String severity = mapSeverity(score, rules, rawSeverity);
@@ -420,7 +497,7 @@ class ExternalModel {
             }
         }
 
-        int score = LocalRuleEngine.evaluate(title, description, criticality).impactScore();
+        int score = LocalRuleEngine.evaluate(title, description, criticality, localRuleSupplier.get()).impactScore();
         String severity = mapSeverity(score, rules, null);
         return new Suggestion(
                 truncate(modelName, 64),
@@ -452,7 +529,7 @@ class ExternalModel {
             score = midpointBySeverity(rawSeverity, rules);
         }
         if (score == null) {
-            score = LocalRuleEngine.evaluate(title, description, criticality).impactScore();
+            score = LocalRuleEngine.evaluate(title, description, criticality, localRuleSupplier.get()).impactScore();
         }
         score = Math.max(0, Math.min(100, score));
         String severity = mapSeverity(score, rules, rawSeverity);
@@ -632,5 +709,20 @@ class ExternalModel {
     private static String truncate(String s, int max) {
         if (s == null) return "";
         return s.length() <= max ? s : s.substring(0, max);
+    }
+
+    private static String sanitizeError(Throwable ex) {
+        if (ex == null) return "未知错误";
+        Throwable root = ex;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        String raw = root.getMessage();
+        String cls = root.getClass().getSimpleName();
+        if (raw == null || raw.isBlank()) {
+            return cls;
+        }
+        String masked = SECRET_IN_LOG.matcher(raw).replaceAll("[REDACTED]");
+        return cls + ": " + truncate(masked.replaceAll("\\s+", " ").strip(), 180);
     }
 }
