@@ -4,7 +4,7 @@
 
 ## 接入方式
 
-1. 按 [README](../README.md#运行) 启动。**已有七表库只执行 [增量 SQL](../sql/upgrade-admin-audit.sql)**。新建的独立演示库依次执行 [schema.sql](../sql/schema.sql)、[seed.sql](../sql/seed.sql)。后者会重置演示账号、资产和规则，重复执行会重建 B 的六张固定演示单及关联记录，仅限独立演示库使用。
+1. 按 [README](../README.md#运行) 启动。新建的独立演示库依次执行 [schema.sql](../sql/schema.sql)、[seed.sql](../sql/seed.sql)。后者会重置演示账号、资产和规则，重复执行会重建固定演示单及关联记录，仅限独立演示库使用。
 2. 从 seed.sql 开头获取演示口令。上报人 r1/r2、评估师 a1/a2、管理员 m1/m2。两字符演示名可登录，新注册用户名长度为 3–32。
 3. dev 默认端口 9001。示例在 PowerShell 中执行，避免打印令牌。当前终端的 DEMO_PASSWORD 应设为演示口令。
 

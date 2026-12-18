@@ -21,7 +21,7 @@ const modelName = ref('')
 const apiKey = ref('')
 const clearApiKey = ref(false)
 const temperature = ref(0.3)
-const maxTokens = ref<string>('')
+const maxTokens = ref<string | number>('')
 const connectTimeoutMs = ref(3000)
 const readTimeoutMs = ref(15000)
 const systemPrompt = ref('')
@@ -39,10 +39,16 @@ function hydrate(v: LlmConfigView) {
   systemPrompt.value = v.systemPrompt
 }
 
+function parseMaxTokens(val: string | number | null | undefined): number | null {
+  if (val === null || val === undefined) return null
+  const text = String(val).trim()
+  return text === '' ? null : Number(text)
+}
+
 const dirty = computed(() => {
   const s = saved.value
   if (!s) return false
-  const curMax = maxTokens.value.trim() === '' ? null : Number(maxTokens.value)
+  const curMax = parseMaxTokens(maxTokens.value)
   return (
     enabled.value !== s.enabled ||
     baseUrl.value.trim() !== s.baseUrl ||
@@ -83,9 +89,9 @@ function revert() {
 }
 
 function buildPayload() {
-  const parsedMax = maxTokens.value.trim() === '' ? null : Number(maxTokens.value)
-  if (parsedMax !== null && (!Number.isInteger(parsedMax) || parsedMax < 64 || parsedMax > 32768)) {
-    formError.value = '最大输出 Token 必须为 64–32768 的整数（或留空）'
+  const parsedMax = parseMaxTokens(maxTokens.value)
+  if (parsedMax !== null && (!Number.isInteger(parsedMax) || parsedMax < 1)) {
+    formError.value = '最大输出 Token 必须为正整数（或留空不限制）'
     return null
   }
   return {
@@ -288,8 +294,7 @@ function saveConfig() {
             最大输出 Token（留空不限制）
             <input
               type="number"
-              min="64"
-              max="32768"
+              min="1"
               step="1"
               v-model="maxTokens"
               placeholder="留空不限制（推荐）"

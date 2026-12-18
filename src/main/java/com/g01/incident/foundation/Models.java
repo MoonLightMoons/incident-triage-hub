@@ -119,7 +119,7 @@ public final class Models {
                                   Boolean clearApiKey,
                                   @Size(max=128) String modelName,
                                   @NotNull @DecimalMin("0.0") @DecimalMax("2.0") Double temperature,
-                                  @Min(64) @Max(32768) Integer maxTokens,
+                                  @Positive Integer maxTokens,
                                   @NotNull @Min(500) @Max(60000) Integer connectTimeoutMs,
                                   @NotNull @Min(1000) @Max(120000) Integer readTimeoutMs,
                                   @Size(max=4000) String systemPrompt) {

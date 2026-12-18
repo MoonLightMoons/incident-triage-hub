@@ -22,7 +22,9 @@ Java 21 后端已实现 [38 个接口](docs/api.md)，支持三类角色、双�
 | --- | --- |
 | [需求](docs/requirements.md) | 功能、权限、状态机和统计规则 |
 | [后端设计](docs/backend.md) | 工程、数据库、事务、AI 与配置 |
-| [API 契约](docs/api.md) | 32 个接口、字段及错误码 |
+| [数据库设计](docs/database-design.md) | ER 图、11 张表结构、索引与约束说明 |
+| [API 契约](docs/api.md) | 39 个接口、字段及错误码 |
+| [接口测试集合](docs/incident-triage-hub.postman_collection.json) | Postman / Apifox 可导入测试集（主流程、异常、越权） |
 | [前端设计](docs/frontend.md) | 页面与交互 |
 | [实施计划](docs/plan.md) | 三人职责、开发顺序、交接与交付 |
 | [验收清单](docs/acceptance.md) | 30 个用例及 MySQL 实验 |
@@ -31,7 +33,7 @@ Java 21 后端已实现 [38 个接口](docs/api.md)，支持三类角色、双�
 
 ## 运行
 
-当前可启动后端。已有旧库按需执行 `SOURCE sql/upgrade-admin-audit.sql;`、`SOURCE sql/upgrade-local-rule.sql;` 和 `SOURCE sql/upgrade-llm-and-discussion.sql;`，保留原数据。**仅空库或明确可重置的演示库可执行 schema.sql，脚本会删除已有表。**
+当前可启动后端，数据库脚本已统一汇总为 [sql/schema.sql](sql/schema.sql) 与 [sql/seed.sql](sql/seed.sql) 两个文件。**仅空库或明确可重置的演示库可执行 `schema.sql`，脚本会重建全部 11 张表。**
 
 1. 安装 Java 21、Maven、MySQL 8.0.46 及Node.js 24、pnpm 11。建立独立开发库，使用 MySQL 客户端执行 `SOURCE sql/schema.sql;`、`SOURCE sql/seed.sql;`。
 2. 在项目根目录配置 `.env`。已有文件直接编辑，首次创建可复制 [.env.example](.env.example)。填写 `DB_URL`（JDBC 地址）、`DB_USERNAME`、`DB_PASSWORD`，按需配置 `JWT_SECRET` 和外部模型。已初始化的远程库可直接连接，无需启动本地 MySQL 或重新执行 SQL。

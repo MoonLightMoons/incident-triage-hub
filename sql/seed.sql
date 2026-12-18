@@ -4,7 +4,7 @@
 -- 警告：仅限隔离的开发与联调环境使用；生产环境严禁执行本脚本。
 --       生产部署只执行 schema.sql，再通过引导流程创建首个管理员。
 --
--- 统一演示口令（全部 6 个账号）：Passw0rd!2026
+-- 统一演示口令（全部 10 个账号）：Passw0rd!2026
 -- 已按 BCrypt（cost=10）落库，任何环境都不得把该口令用于真实业务。
 --
 -- 依赖：必须先执行 schema.sql。
@@ -25,14 +25,18 @@
 SET NAMES utf8mb4;
 
 -- ---------------------------------------------------------------------
--- 1. 账号：2 名上报人、2 名评估师、2 名管理员
---    双管理员用于验证「最后一名启用管理员保护」（QA-06）。
+-- 1. 账号：4 名上报人、4 名评估师、2 名管理员（共 10 条）
+--    双管理员（m1/m2）用于验证「最后一名启用管理员保护」（QA-06）。
 -- ---------------------------------------------------------------------
 INSERT INTO sys_user (username, password_hash, real_name, role, department, phone, status, token_version, created_at, updated_at)
 VALUES ('r1', '$2b$10$6XO.9wdZ5sYkSY27kIWaRuoj5oZsvTfndijzdqlk5haMOdrWHMbbm', '上报人一号', 'REPORTER', '信息中心', '13800000001', 1, 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
        ('r2', '$2b$10$MRWu1AhS/GbvZ1AkHNxQK.WS6GG/HqK9Dk3ZYUhCERVz7D.awTR8.', '上报人二号', 'REPORTER', '教务处', '13800000002', 1, 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
+       ('r3', '$2b$10$q9YnacwuJewWPHuMT93t3eyE7IoAb3VzwdALyXCIcfKn5nnVhthTq', '上报人三号', 'REPORTER', '图书馆', '13800000007', 1, 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
+       ('r4', '$2b$10$qwOKyGFRFIPNpvsogs0jJONRSuA0gKsw4nNwVlxeJe5CvnM/RtdSq', '上报人四号', 'REPORTER', '科研处', '13800000008', 1, 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
        ('a1', '$2b$10$aCpqv9JohLWjFEW8h7Ui9e5y.OPmg3xPSpFBpJB/vK1R/7ozk7ZNW', '评估师一号', 'ANALYST', '运维组', '13800000003', 1, 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
        ('a2', '$2b$10$Z6r5a0H6k4Q53mV3pQfKYe5KbccS0E6nmZuvJy.WdxxV1Pn/z7rS6', '评估师二号', 'ANALYST', '运维组', '13800000004', 1, 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
+       ('a3', '$2b$10$JJX4Ezi2Hy.Ol/z2E0ba6ue6zEqp5CKaZORi.TrFybMtkA0v56MFe', '评估师三号', 'ANALYST', '网络与安全组', '13800000009', 1, 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
+       ('a4', '$2b$10$8.5OBsPWx5.sdOxpHG3stOuOqJRdDBiQJE3i3ZMIN1NabbW2Jyr.6', '评估师四号', 'ANALYST', '数据平台组', '13800000010', 1, 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
        ('m1', '$2b$10$WTYTH09zy4YBh2ryQS/X1em34aLeUPDZGByI.z79T7al1Yd4TCRBq', '管理员一号', 'ADMIN', '信息中心', '13800000005', 1, 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
        ('m2', '$2b$10$AceUUwaOqlli/Jt/1EtuKOfpEi1Bg3bkM.J4Kr4UhNBeTpyf4giOS', '管理员二号', 'ADMIN', '信息中心', '13800000006', 1, 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
 ON DUPLICATE KEY UPDATE
@@ -46,14 +50,21 @@ ON DUPLICATE KEY UPDATE
     updated_at    = UTC_TIMESTAMP(6);
 
 -- ---------------------------------------------------------------------
--- 2. 业务资产：2 项启用 + 1 项停用
---    停用项（AST-003）用于验证：非管理员看不到、按 ID 直读返回 40401、
+-- 2. 业务资产：8 项启用 + 2 项停用（共 10 条）
+--    停用项（AST-003、AST-010）用于验证：非管理员看不到、按 ID 直读返回 40401、
 --    基于它无法新建工单，但存量工单仍可流转（QA-07 / QA-09）。
 -- ---------------------------------------------------------------------
 INSERT INTO biz_asset (asset_code, asset_name, category, criticality, owner_name, sla_response_min, status, created_at, updated_at)
 VALUES ('AST-001', '校园统一认证平台', '统一认证', 5, '张运维', 15, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
        ('AST-002', '教务管理系统', '教务', 4, '李教务', 30, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
-       ('AST-003', '财务报销系统', '财务', 3, '王财务', 60, 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+       ('AST-003', '财务报销系统', '财务', 3, '王财务', 60, 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
+       ('AST-004', '校园一卡通消费平台', '一卡通', 5, '赵支付', 15, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
+       ('AST-005', '校园无线网认证服务', '校园网', 5, '陈网络', 15, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
+       ('AST-006', '在线教学与课程平台', '教学', 4, '周教学', 30, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
+       ('AST-007', '图书馆借阅检索系统', '图书', 3, '吴图书', 60, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
+       ('AST-008', '科研经费管理系统', '科研', 3, '郑科研', 60, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
+       ('AST-009', '校园邮件服务平台', '办公', 4, '孙邮件', 30, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
+       ('AST-010', '旧版迎新报到系统', '学工', 2, '钱学工', 120, 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
 ON DUPLICATE KEY UPDATE
     asset_name       = VALUES(asset_name),
     category         = VALUES(category),
@@ -173,6 +184,11 @@ SET @ast2 = (SELECT id FROM biz_asset WHERE asset_code = 'AST-002');  -- 资产 
 SET @ast3 = (SELECT id FROM biz_asset WHERE asset_code = 'AST-003');  -- 已停用，承载 X1
 
 -- 4.2 清理旧样本（先删子表，避免外键约束报错；范围仅限这 6 个工单号）
+DELETE FROM biz_ai_discussion
+WHERE incident_id IN (SELECT id FROM biz_incident WHERE incident_no IN
+      ('INC20260101-E1A1A', 'INC20260101-E2A2A', 'INC20260101-E3B3B',
+       'INC20260101-E4B4B', 'INC20260101-E5A5A', 'INC20260101-X9999'));
+
 DELETE FROM biz_incident_action
 WHERE incident_id IN (SELECT id FROM biz_incident WHERE incident_no IN
       ('INC20260101-E1A1A', 'INC20260101-E2A2A', 'INC20260101-E3B3B',
@@ -313,7 +329,15 @@ SET i.reference_assessment_id = (SELECT a.id FROM biz_ai_assessment a
                                  ORDER BY a.created_at ASC, a.id ASC LIMIT 1)
 WHERE i.incident_no IN ('INC20260101-E1A1A', 'INC20260101-E2A2A');
 
--- 4.6 处置记录：提请验证时同事务写入的 REPAIR 记录
+-- 4.6 处置记录：覆盖排查（DIAGNOSE）、缓解（MITIGATE）及提请验证同事务写入的修复（REPAIR）
+INSERT INTO biz_incident_action
+    (incident_id, operator_id, action_type, action_detail, cost_minutes,
+     verify_method, expected_result, created_at)
+SELECT i.id, @a1, 'DIAGNOSE',
+       '排查网关 502 日志，确认 auth-node-2 线程池耗尽导致健康探活连续超时。', 2,
+       NULL, NULL, '2026-01-01 01:03:30.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E1A1A';
+
 INSERT INTO biz_incident_action
     (incident_id, operator_id, action_type, action_detail, cost_minutes,
      verify_method, expected_result, created_at)
@@ -323,6 +347,14 @@ SELECT i.id, @a1, 'REPAIR',
        '三个业务系统均能正常登录，响应时间小于 2 秒',
        '2026-01-01 01:06:00.000000'
 FROM biz_incident i WHERE i.incident_no = 'INC20260101-E1A1A';
+
+INSERT INTO biz_incident_action
+    (incident_id, operator_id, action_type, action_detail, cost_minutes,
+     verify_method, expected_result, created_at)
+SELECT i.id, @a2, 'MITIGATE',
+       '临时开启备用选课只读入口并限流非核心查询，降低主库连接压力。', 2,
+       NULL, NULL, '2026-01-01 01:09:30.000000'
+FROM biz_incident i WHERE i.incident_no = 'INC20260101-E2A2A';
 
 INSERT INTO biz_incident_action
     (incident_id, operator_id, action_type, action_detail, cost_minutes,
@@ -447,8 +479,18 @@ FROM demo_cases d JOIN biz_incident i ON i.incident_no=CONCAT('INC-DEMO-E',LPAD(
 JOIN (SELECT 0 s UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5) steps
 ON s<=step_no ORDER BY n,s;
 
-INSERT INTO biz_incident_action (incident_id,operator_id,action_type,action_detail,verify_method,expected_result,created_at)
-SELECT i.id,assignee_id,'REPAIR','恢复服务并检查监控','重新访问业务首页','页面正常显示',created+INTERVAL 3 MINUTE
+INSERT INTO biz_incident_action (incident_id,operator_id,action_type,action_detail,cost_minutes,verify_method,expected_result,created_at)
+SELECT i.id,assignee_id,'NOTIFY','已同步值班群与业务负责人并跟踪影响面',1,NULL,NULL,created+INTERVAL 1 MINUTE
+FROM demo_cases d JOIN biz_incident i ON i.incident_no=CONCAT('INC-DEMO-E',LPAD(n,2,'0'))
+WHERE step_no>=1;
+
+INSERT INTO biz_incident_action (incident_id,operator_id,action_type,action_detail,cost_minutes,verify_method,expected_result,created_at)
+SELECT i.id,assignee_id,'DIAGNOSE','核查网关错误日志与数据库慢查询，定位异常接口',4,NULL,NULL,created+INTERVAL 2 MINUTE
+FROM demo_cases d JOIN biz_incident i ON i.incident_no=CONCAT('INC-DEMO-E',LPAD(n,2,'0'))
+WHERE step_no>=2;
+
+INSERT INTO biz_incident_action (incident_id,operator_id,action_type,action_detail,cost_minutes,verify_method,expected_result,created_at)
+SELECT i.id,assignee_id,'REPAIR','恢复服务并检查监控',5,'重新访问业务首页','页面正常显示',created+INTERVAL 3 MINUTE
 FROM demo_cases d JOIN biz_incident i ON i.incident_no=CONCAT('INC-DEMO-E',LPAD(n,2,'0'))
 WHERE step_no>=3;
 DROP TEMPORARY TABLE demo_cases;

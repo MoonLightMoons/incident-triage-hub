@@ -23,7 +23,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 class SeedCredentialTest {
 
     private static final String DEMO_PASSWORD = "Passw0rd!2026";
-    private static final int EXPECTED_USER_COUNT = 6;
+    private static final int EXPECTED_USER_COUNT = 10;
     private static final Pattern BCRYPT_HASH = Pattern.compile("'\\$(2[aby]\\$\\d{2}\\$[./A-Za-z0-9]{53})'");
 
     @Test
@@ -41,7 +41,7 @@ class SeedCredentialTest {
                 .toList();
 
         assertThat(hashes)
-                .as("种子脚本中的账号数量应与验收约定一致（R1/R2/A1/A2/M1/M2）")
+                .as("种子脚本中的账号数量应满足主表 ≥10 条要求（R1–R4 / A1–A4 / M1–M2）")
                 .hasSize(EXPECTED_USER_COUNT);
 
         PasswordEncoder encoder = new BCryptPasswordEncoder();
