@@ -6,12 +6,21 @@ import { randomBytes } from 'node:crypto'
 import { resolve, join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 
+import { testStats } from './qa-stats.mjs'
+import { startModel, testAssessment } from './qa-ai.mjs'
+const model = await startModel()
 const dir = mkdtempSync(resolve('target/qa-'))
+const docker = process.argv[2] === '--docker'
+const password = docker ? randomBytes(24).toString('hex') : ''
+const dockerEnv = {...process.env, MYSQL_ROOT_PASSWORD:password, MYSQL_PWD:password}
+let container
 const bin = name => join(process.argv[2] || process.env.MYSQL_BIN || '', name)
 const dbPort = 33872, port = 19327
 const args = ['--no-defaults','--datadir='+join(dir,'data'),'--tmpdir='+dir,
     '--secure-file-priv=NULL','--port='+dbPort,'--bind-address=127.0.0.1','--innodb-redo-log-capacity=16M','--mysqlx=OFF','--console']
-const sql = input => execFileSync(bin('mysql'),['--no-defaults','--connect-timeout=1','-h127.0.0.1','-P'+dbPort,'-uroot',
+const sql = input => docker ? execFileSync('docker',
+    ['exec','-i','-e','MYSQL_PWD',container,'mysql','-h127.0.0.1','-uroot','--default-character-set=utf8mb4','-N','-B'],
+    {input,encoding:'utf8',env:dockerEnv,stdio:['pipe','pipe','pipe']}).trim() : execFileSync(bin('mysql'),['--no-defaults','--connect-timeout=1','-h127.0.0.1','-P'+dbPort,'-uroot',
     '--default-character-set=utf8mb4','-N','-B'],{input,encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim()
 const query = sqlText => sql('USE qa;\n'+sqlText)
 const file = name => readFileSync('sql/'+name+'.sql','utf8')
@@ -20,13 +29,23 @@ const options = {stdio:['ignore',fd,fd],windowsHide:true}
 let db, app
 async function ready(child, check) {
     for (let i=0; i<120; ++i) {
-        if (child.exitCode !== null) throw Error('启动失败，请检查 '+dir)
+        if (child && child.exitCode !== null) throw Error('启动失败，请检查 '+dir)
         try { if (await check()) return } catch { /* 等待进程就绪 */ }
         await wait(500)
     }
     throw Error('启动超时 '+dir)
 }
 async function boot() {
+    if (docker) {
+        if (!container) {
+            container = execFileSync('docker',['create','-e','MYSQL_ROOT_PASSWORD',
+                '-p','127.0.0.1:'+dbPort+':3306',process.env.QA_IMAGE || 'mysql:8.0.46'],
+                {encoding:'utf8',env:dockerEnv}).trim()
+        }
+        execFileSync('docker',['start',container])
+        await ready(null,()=>sql('SELECT VERSION()').startsWith('8.0.46'))
+        return
+    }
     db = spawn(bin('mysqld'),args,options)
     await wait(2200)
     await ready(db,()=>{
@@ -35,6 +54,7 @@ async function boot() {
     })
 }
 async function stop() {
+    if (docker) return execFileSync('docker',['stop',container])
     const done = new Promise(resolve=>db.once('exit',resolve))
     sql('SHUTDOWN')
     await done
@@ -51,7 +71,7 @@ async function call(method, path, token, data, code=200) {
     assert.equal(result.requestId,id)
     if (Array.isArray(code)) {
         assert(code.includes(result.code))
-        assert.equal(response.status,result.code===200 ? 200 : 409)
+        assert.equal(response.status,result.code===200 ? 200 : Math.floor(result.code/100))
         return result.code
     }
     assert.equal(result.code,code,path)
@@ -190,7 +210,7 @@ async function test() {
 }
 
 try {
-    execFileSync(bin('mysqld'),[...args,'--initialize-insecure'],options)
+    if (!docker) execFileSync(bin('mysqld'),[...args,'--initialize-insecure'],options)
     await boot()
     sql('CREATE DATABASE qa;')
     query(file('schema').split('-- 8. 管理变更审计')[0]+'\n'+file('seed'))
@@ -203,12 +223,19 @@ try {
     app = spawn('java',['-Djava.io.tmpdir='+dir,'-jar','target/incident-triage-hub.jar','--server.address=127.0.0.1',
         '--server.port='+port,'--spring.profiles.active=dev',
         '--spring.datasource.url=jdbc:mysql://127.0.0.1:'+dbPort+'/qa?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false',
-        '--spring.datasource.username=root','--spring.datasource.password='],
-        {...options,env:{...process.env,JWT_SECRET:randomBytes(32).toString('base64')}})
+        '--spring.datasource.username=root'],
+        {...options,env:{...process.env,DB_PASSWORD:password,...model.env,JWT_SECRET:randomBytes(32).toString('base64')}})
     await ready(app,async()=> (await fetch('http://127.0.0.1:'+port+'/api/health')).ok)
+    const { testIncidents } = await import('./qa-incidents.mjs')
+    await testStats({login,get,post,query})
+    await testAssessment({login,get,put,post,query},model.state)
+    await testIncidents({login,get,put,post,query})
+    query(file('schema')+'\n'+file('seed'))
     await test()
     assert(!readFileSync(join(dir,'server.log'),'utf8').includes(demo))
 } finally {
+    model.stop()
     if (app?.exitCode===null) app.kill()
+    if (container) execFileSync('docker',['rm','-fv',container])
     if (db?.exitCode===null && resolve(sql("SELECT REPLACE(@@datadir,CHAR(92),'/')"))===resolve(dir,'data')) await stop()
 }

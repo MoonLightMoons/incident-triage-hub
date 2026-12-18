@@ -12,6 +12,7 @@
 #   QA_DB         目标数据库（默认 incident_triage_dev）
 #   QA_BASE_URL   被测应用地址（默认 http://localhost:9001）
 #   QA_ALLOW_DEV  目标为开发库时必须显式设为 1，否则脚本拒绝执行
+#   QA_MYSQL_EXE  可选，mysql.exe 完整路径，默认从 PATH 查找
 #   QA_MYSQL_USER / QA_MYSQL_PASSWORD  数据库账号（默认 incident_app / Incident#2026）
 
 $ErrorActionPreference = 'Continue'
@@ -20,7 +21,7 @@ $ErrorActionPreference = 'Continue'
 $RunId = 'qarun_' + (Get-Date -Format 'yyMMddHHmmss')
 $Db = if ($env:QA_DB) { $env:QA_DB } else { 'incident_triage_dev' }
 $BaseUrl = if ($env:QA_BASE_URL) { $env:QA_BASE_URL } else { 'http://localhost:9001' }
-$mysql = 'D:\MySQL\mysql-8.4.13-winx64\bin\mysql.exe'
+$mysql = if ($env:QA_MYSQL_EXE) { $env:QA_MYSQL_EXE } else { 'mysql.exe' }
 $mysqlUser = if ($env:QA_MYSQL_USER) { $env:QA_MYSQL_USER } else { 'incident_app' }
 $env:MYSQL_PWD = if ($env:QA_MYSQL_PASSWORD) { $env:QA_MYSQL_PASSWORD } else { 'Incident#2026' }
 $utf8 = New-Object Text.UTF8Encoding($false)
@@ -30,6 +31,8 @@ if ($Db -eq 'incident_triage_dev' -and $env:QA_ALLOW_DEV -ne '1') {
     Write-Host "           请设置 QA_DB 指向独立验收库；确需在开发库上运行时请显式设置 QA_ALLOW_DEV=1。" -ForegroundColor Red
     exit 2
 }
+
+$mysql = (Get-Command -Name $mysql -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 
 $script:CreatedIncidentIds = [System.Collections.Generic.List[long]]::new()
 $script:AdminStatusSnapshot = @{}

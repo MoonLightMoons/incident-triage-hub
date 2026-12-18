@@ -1,6 +1,6 @@
 # T12｜API 契约
 
-共 32 个接口，本分支已实现 01–14。业务规则见[需求规格](requirements.md)。
+已实现 39 个接口。业务规则见[需求规格](requirements.md)。
 
 ## 1. 公共约定
 
@@ -45,7 +45,7 @@
 | 04 | `GET /api/auth/profile` | 登录 | 本人 `{id, username, realName, role, department, phone, status}`。 |
 | 05 | `PUT /api/auth/password` | 登录 | `oldPassword, newPassword`；旧密码错误 `40001`，成功返回 null 并使旧令牌失效。 |
 
-## 3. 用户与主数据（9 个）
+## 3. 用户与主数据（14 个）
 
 | # | 方法与路径 | 权限 | 入参与返回 |
 | --- | --- | --- | --- |
@@ -58,10 +58,15 @@
 | 12 | `PUT /api/assets/{id}` | M | `assetName, category, criticality, slaResponseMin, ownerName, status` 至少一项，编码固定；返回资产。 |
 | 13 | `GET /api/severity-rules` | 登录 | P0 至 P3，项为 `{id, severityCode, severityName, scoreMin, scoreMax, slaResolveHours, aiPromptHint}`。 |
 | 14 | `PUT /api/severity-rules/{id}` | M | 当前档的 `severityName, slaResolveHours, aiPromptHint` 至少一项，或四档 `scoreBands`，也可同时提交；返回四档。 |
+| 33 | `GET /api/local-rules` | 登录 | 本地评分规则 `{assetScores:[{criticality,score}], signalTiers:[{bonus,keywords,affectedScope,rootCauseGuess,mitigationSteps}]}`。 |
+| 34 | `PUT /api/local-rules` | M | 整组更新资产重要度 1–5 基础分（0–100）及信号词加分档位（最多 20 档、加分 1–100、跨档关键词全局去重），按加分降序保存并返回；与管理审计同事务。 |
+| 35 | `GET /api/llm-config` | 登录 | 外部 LLM 动态配置脱敏视图 `{enabled, baseUrl, apiKeyConfigured, apiKeyMasked, modelName, temperature, maxTokens, connectTimeoutMs, readTimeoutMs, systemPrompt, source}`，不回显明文密钥。 |
+| 36 | `PUT /api/llm-config` | M | 更新外部 LLM 动态配置并热生效（`apiKey` 留空保留原密钥，`clearApiKey: true` 清除密钥）；脱敏记录写入管理审计，同事务提交。 |
+| 39 | `POST /api/llm-config/test` | M | 按当前表单或已存配置探测外部模型连通性（不落库、不暴露密钥），返回 `{ok, modelName, latencyMs, message}`。 |
 
 调整分数时，`scoreBands` 数组中 P0–P3 各出现一次，每项为 `{severityCode, scoreMin, scoreMax}`。整组校验及保存，禁止单独修改某档上下边界。
 
-07、08、11、12、14 的实际管理变更与审计记录同事务提交。审计写入失败时返回 `50000`，不得保留部分变更；审计记录不包含在业务响应中，本期不增加审计查询接口。
+07、08、11、12、14、34、36 的实际管理变更与审计记录同事务提交。审计写入失败时返回 `50000`，不得保留部分变更；审计记录不包含在业务响应中，本期不增加审计查询接口。
 
 ## 4. 事件列表、详情与状态流转（11 个）
 
@@ -83,12 +88,14 @@
 - 详情增加 `description`、资产摘要（编码、名称、类别、重要度、响应 SLA）、两名责任人的 `{id, realName}`、分页评估、可空的 `referenceAssessmentId, triageReason`。不返回协作者手机号。
 - 先校验角色、可见性和状态，再校验版本。已通过前置校验的并发抢单失败返回 `40903`，其他条件更新失败按最新状态/版本返回 `40901` 或 `40903`。
 
-## 5. AI、处置和时间轴（4 个）
+## 5. AI、处置和时间轴（6 个）
 
 | # | 方法与路径 | 权限及状态 | 入参与返回 |
 | --- | --- | --- | --- |
 | 26 | `POST /api/ai/preview-assess` | R | `assetId, title, description` → 无落库字段的评估。 |
 | 27 | `POST /api/incidents/{id}/ai-assess` | A 按归属或 M，限[可复评状态](requirements.md#5-ai-评估处置记录和时间轴) | 无正文，返回新增评估。模型调用期间版本、状态或权限变化时重新校验，过期结果不落库。 |
+| 37 | `GET /api/incidents/{id}/ai-discussions` | A 按归属或 M | 按时间升序返回工单 AI 多轮研判讨论历史。 |
+| 38 | `POST /api/incidents/{id}/ai-discussions` | A 按归属或 M，限可复评状态 | `message`（必填，≤2000 字）、可选 `generateAssessment`（默认 true）→ 结合工单上下文、资产、评估与处置进展返回纯净 Markdown 回复及 `{userMessage, assistantMessage, assessment}`。另提供流式接口 `POST /api/incidents/{id}/ai-discussions/stream`（`text/event-stream`，推送 `delta` / `done` / `error` 事件）。 |
 | 28 | `POST /api/incidents/{id}/actions` | A 本人负责，`IN_PROGRESS` | `actionType`（DIAGNOSE、MITIGATE、REPAIR、NOTIFY）、`actionDetail`、可选 `costMinutes` → 新记录。 |
 | 29 | `GET /api/incidents/{id}/timeline` | 登录、按归属 | 分页返回 STATUS、ACTION，时间升序，同时间 ACTION 优先、同类型 ID 升序。 |
 

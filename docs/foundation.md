@@ -4,7 +4,7 @@
 
 ## 接入方式
 
-1. 按 [README](../README.md#运行) 启动。**已有七表库只执行 [增量 SQL](../sql/upgrade-admin-audit.sql)**。新建的独立演示库依次执行 [schema.sql](../sql/schema.sql)、[seed.sql](../sql/seed.sql)。后者会重置演示账号、资产和规则，重复执行会重建 B 的六张固定演示单及关联记录，仅限独立演示库使用。
+1. 按 [README](../README.md#运行) 启动。新建的独立演示库依次执行 [schema.sql](../sql/schema.sql)、[seed.sql](../sql/seed.sql)。后者会重置演示账号、资产和规则，重复执行会重建固定演示单及关联记录，仅限独立演示库使用。
 2. 从 seed.sql 开头获取演示口令。上报人 r1/r2、评估师 a1/a2、管理员 m1/m2。两字符演示名可登录，新注册用户名长度为 3–32。
 3. dev 默认端口 9001。示例在 PowerShell 中执行，避免打印令牌。当前终端的 DEMO_PASSWORD 应设为演示口令。
 
@@ -27,10 +27,10 @@ Invoke-RestMethod "$api/severity-rules" -Headers $headers
 
 ## 复验
 
-Windows，OpenJDK 24.0.1 编译目标 Java 21，Maven 3.9.16，MySQL 8.4.13，REPEATABLE-READ，Node.js 24.14.0。未在 JDK 21 运行时单独复测。先执行 `mvn clean verify`，再运行以下脚本。脚本仅用本机回环地址，需空闲端口 33872、19327。它在 target 下新建隔离实例，模拟断库、恢复及触发器故障。仅在隔离开发环境运行。
+原验收环境为 Windows，OpenJDK 24.0.1 编译目标 Java 21，Maven 3.9.16，MySQL 8.4.13，REPEATABLE-READ，Node.js 24.14.0。未在 JDK 21 运行时单独复测。当前使用 MySQL 8.0.46 复验时，先执行 `mvn clean verify`，再运行以下脚本。脚本仅用本机回环地址，需空闲端口 33872、19327。它在 target 下新建隔离实例，模拟断库、恢复及触发器故障。仅在隔离开发环境运行。
 
 ```powershell
-node scripts/qa-a.mjs 'D:\MySQL\MySQL Server 8.4\bin'
+node scripts/qa-a.mjs 'D:\MySQL\MySQL Server 8.0\bin'
 ```
 
 构建通过，合并后 36 项测试无失败。115 次 HTTP 请求覆盖 A 的 14 个接口及 B 的工单列表，详见[脱敏请求记录](qa-a.txt)。临时库从七表升级两次后保留 12 单，审计表初始为空。全新建库后重复执行种子脚本仍有 12 单、13 条评估，覆盖八种工单状态。报表窗口内 6 单、7 条评估、平均耗时 400 ms。

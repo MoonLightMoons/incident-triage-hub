@@ -4,23 +4,7 @@ import com.g01.incident.common.PageResponse;
 import com.g01.incident.model.vo.AssessmentVO;
 import java.time.LocalDateTime;
 
-/**
- * 评估能力的跨模块端口（<b>成员 C 负责实现，成员 B 只消费</b>）。
- *
- * <p>为什么要有这层接口：工单主线的三个关键节点需要评估数据——
- * <ul>
- *   <li>正式上报：写事务<b>之前</b>完成评估计算，写事务内落库首次评估；</li>
- *   <li>认领定级：读取被引用的评估记录，锁定建议等级与影响分快照，并回写采纳标记；</li>
- *   <li>工单详情：分页返回该工单的评估历史。</li>
- * </ul>
- * B 的事务编排只依赖本接口，C 交付真实规则引擎 / 外部模型适配后，只需提供一个
- * {@code AssessmentPort} 类型的 Spring Bean，{@code TemporaryCollaborationConfig}
- * 里的临时实现即自动让位（{@code @ConditionalOnMissingBean}）。
- *
- * <p><b>事务约定：</b>{@link #record}、{@link #markAdopted} 由 B 在写事务内调用，
- * 实现必须使用默认传播行为（{@code REQUIRED}），与工单、状态日志共享同一事务。
- * {@link #evaluate} 属于外部/耗时操作，必须在事务外调用，绝不允许持有数据库连接。
- */
+/** 评估计算在写事务外进行。落库和采纳标记与对应的工单变更共用事务。 */
 public interface AssessmentPort {
 
     /**
@@ -31,6 +15,9 @@ public interface AssessmentPort {
      * @param description 已 strip 的故障描述
      */
     AssessmentOutcome evaluate(long assetId, String title, String description);
+
+    /** 历史工单可在资产停用后复评。 */
+    AssessmentOutcome reassess(long assetId, String title, String description);
 
     /**
      * 在当前事务内落库一条评估记录，返回含自增主键的完整视图。

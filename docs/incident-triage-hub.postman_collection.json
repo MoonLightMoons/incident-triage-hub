@@ -1,0 +1,1107 @@
+{
+  "info": {
+    "_postman_id": "t12-incident-triage-hub-v1",
+    "name": "T12 事件分级与影响评估助手（Incident Triage Hub）接口测试集",
+    "description": "适用于 Postman 与 Apifox 导入。覆盖健康检查、三角色认证、基础数据与规则配置、工单全生命周期主流程、AI 预评估/复评/多轮讨论、异常分支与冲突校验（40001/40901/40902/40903）以及越权与未认证防护（40101/40301/40302）。\n\n使用说明：\n1. 启动本地后端（默认 http://127.0.0.1:9001）并确保已执行 sql/schema.sql 与 sql/seed.sql；\n2. 可直接按目录顺序在 Postman Runner 或 Apifox 测试场景中一键运行；\n3. 演示口令来自 sql/seed.sql（Passw0rd!2026），仅限隔离的演示与测试环境。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:9001" },
+    { "key": "demoPassword", "value": "Passw0rd!2026" },
+    { "key": "reporterToken", "value": "" },
+    { "key": "reporter2Token", "value": "" },
+    { "key": "analystToken", "value": "" },
+    { "key": "analyst2Token", "value": "" },
+    { "key": "adminToken", "value": "" },
+    { "key": "enabledAssetId", "value": "1" },
+    { "key": "disabledAssetId", "value": "3" },
+    { "key": "incidentId", "value": "" },
+    { "key": "incidentVersion", "value": "0" },
+    { "key": "assessmentId", "value": "" },
+    { "key": "altIncidentId", "value": "" },
+    { "key": "altIncidentVersion", "value": "0" },
+    { "key": "dupTitle", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "01 健康检查与三角色认证",
+      "item": [
+        {
+          "name": "01 健康检查 GET /api/health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 且状态 UP', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.code).to.eql(200);",
+                  "  pm.expect(json.data.status).to.eql('UP');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/health"
+          }
+        },
+        {
+          "name": "02 上报人 r1 登录 POST /api/auth/login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('r1 登录成功并提取 Token', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.code).to.eql(200);",
+                  "  pm.expect(json.data.accessToken).to.be.a('string').and.not.empty;",
+                  "  pm.collectionVariables.set('reporterToken', json.data.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\":\"r1\",\"password\":\"{{demoPassword}}\"}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "03 上报人 r2 登录 POST /api/auth/login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('r2 登录成功并提取 Token', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.code).to.eql(200);",
+                  "  pm.collectionVariables.set('reporter2Token', json.data.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\":\"r2\",\"password\":\"{{demoPassword}}\"}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "04 评估师 a1 登录 POST /api/auth/login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('a1 登录成功并提取 Token', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.code).to.eql(200);",
+                  "  pm.collectionVariables.set('analystToken', json.data.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\":\"a1\",\"password\":\"{{demoPassword}}\"}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "05 评估师 a2 登录 POST /api/auth/login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('a2 登录成功并提取 Token', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.code).to.eql(200);",
+                  "  pm.collectionVariables.set('analyst2Token', json.data.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\":\"a2\",\"password\":\"{{demoPassword}}\"}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "06 管理员 m1 登录 POST /api/auth/login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('m1 登录成功并提取 Token', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.code).to.eql(200);",
+                  "  pm.collectionVariables.set('adminToken', json.data.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\":\"m1\",\"password\":\"{{demoPassword}}\"}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "07 获取个人资料 GET /api/auth/profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('返回当前登录人且无密码字段', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data.username).to.eql('r1');",
+                  "  pm.expect(json.data.role).to.eql('REPORTER');",
+                  "  pm.expect(json.data).to.not.have.property('passwordHash');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{reporterToken}}" }],
+            "url": "{{baseUrl}}/api/auth/profile"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 基础数据与规则配置",
+      "item": [
+        {
+          "name": "08 管理员分页查用户 GET /api/users",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('用户列表总数 >= 10', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data.total).to.be.at.least(10);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/users?page=1&size=20"
+          }
+        },
+        {
+          "name": "09 查询资产目录并提取启用/停用资产 ID GET /api/assets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('资产列表总数 >= 10 并解析 AST-001/AST-003', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const items = pm.response.json().data.items;",
+                  "  pm.expect(pm.response.json().data.total).to.be.at.least(10);",
+                  "  const a1 = items.find(i => i.assetCode === 'AST-001');",
+                  "  const a3 = items.find(i => i.assetCode === 'AST-003');",
+                  "  if (a1) pm.collectionVariables.set('enabledAssetId', String(a1.id));",
+                  "  if (a3) pm.collectionVariables.set('disabledAssetId', String(a3.id));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/assets?page=1&size=20"
+          }
+        },
+        {
+          "name": "10 查询四档分级规则 GET /api/severity-rules",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('返回 P0-P3 共 4 档规则', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.length).to.eql(4);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/severity-rules"
+          }
+        },
+        {
+          "name": "11 查询本地评分规则 GET /api/local-rules",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('返回资产重要度 5 档基础分与信号词档位', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d.assetScores.length).to.eql(5);",
+                  "  pm.expect(d.signalTiers).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/local-rules"
+          }
+        },
+        {
+          "name": "12 查询外部 LLM 脱敏配置 GET /api/llm-config",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('返回脱敏视图且不暴露明文 apiKey', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d).to.not.have.property('apiKey');",
+                  "  pm.expect(d).to.have.property('apiKeyConfigured');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/llm-config"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 工单全生命周期主流程（预评估 → 归档 → 报表）",
+      "item": [
+        {
+          "name": "13 上报人预评估 POST /api/ai/preview-assess",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const title = '统一认证核心接口超时-' + Date.now();",
+                  "pm.collectionVariables.set('dupTitle', title);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('预评估返回建议等级与影响分（不落库）', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(['P0','P1','P2','P3']).to.include(d.suggestedSeverity);",
+                  "  pm.expect(d.impactScore).to.be.within(0, 100);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{reporterToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"assetId\":{{enabledAssetId}},\"title\":\"{{dupTitle}}\",\"description\":\"高峰期统一认证核心接口超时，师生部分业务登录失败，请尽快核查。\"}"
+            },
+            "url": "{{baseUrl}}/api/ai/preview-assess"
+          }
+        },
+        {
+          "name": "14 正式上报工单（自动复用预评估）POST /api/incidents",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('nowIso', new Date(Date.now() - 60000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('建单成功进入 PENDING_TRIAGE，version=0', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d.status).to.eql('PENDING_TRIAGE');",
+                  "  pm.expect(d.version).to.eql(0);",
+                  "  pm.expect(d.assessment.id).to.be.a('number');",
+                  "  pm.collectionVariables.set('incidentId', String(d.id));",
+                  "  pm.collectionVariables.set('incidentVersion', String(d.version));",
+                  "  pm.collectionVariables.set('assessmentId', String(d.assessment.id));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{reporterToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"assetId\":{{enabledAssetId}},\"title\":\"{{dupTitle}}\",\"description\":\"高峰期统一认证核心接口超时，师生部分业务登录失败，请尽快核查。\",\"occurredAt\":\"{{nowIso}}\"}"
+            },
+            "url": "{{baseUrl}}/api/incidents"
+          }
+        },
+        {
+          "name": "15 上报人补充描述 PUT /api/incidents/{id}",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('补充描述成功，状态不变，version+1', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d.status).to.eql('PENDING_TRIAGE');",
+                  "  pm.expect(d.version).to.eql(1);",
+                  "  pm.collectionVariables.set('incidentVersion', String(d.version));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{reporterToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{incidentVersion}},\"description\":\"高峰期统一认证核心接口超时，补充线索：仅教务与校园门户报错 504，图书馆访问正常。\"}"
+            },
+            "url": "{{baseUrl}}/api/incidents/{{incidentId}}"
+          }
+        },
+        {
+          "name": "16 评估师 a1 触发 AI 复评 POST /api/incidents/{id}/ai-assess",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('复评追加新评估记录', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d.id).to.be.a('number');",
+                  "  pm.collectionVariables.set('assessmentId', String(d.id));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{analystToken}}" }],
+            "url": "{{baseUrl}}/api/incidents/{{incidentId}}/ai-assess"
+          }
+        },
+        {
+          "name": "17 评估师 a1 发起 AI 多轮研判讨论 POST /api/incidents/{id}/ai-discussions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('讨论返回用户与 AI 回复并可选产出评估', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d.assistantMessage.content).to.be.a('string').and.not.empty;",
+                  "  if (d.assessment && d.assessment.id) {",
+                  "    pm.collectionVariables.set('assessmentId', String(d.assessment.id));",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{analystToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"message\":\"已核实为单节点连接池耗尽，备用节点正常，请结合新线索评估是否定级 P1。\",\"generateAssessment\":true}"
+            },
+            "url": "{{baseUrl}}/api/incidents/{{incidentId}}/ai-discussions"
+          }
+        },
+        {
+          "name": "18 评估师 a1 认领并定级 POST /api/incidents/{id}/triage",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('认领定级进入 TRIAGED 且写入最终等级', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d.status).to.eql('TRIAGED');",
+                  "  pm.expect(d.finalSeverity).to.eql('P1');",
+                  "  pm.collectionVariables.set('incidentVersion', String(d.version));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{analystToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{incidentVersion}},\"finalSeverity\":\"P1\",\"assessmentId\":{{assessmentId}},\"triageReason\":\"结合单节点连接池耗尽线索确认定级 P1\"}"
+            },
+            "url": "{{baseUrl}}/api/incidents/{{incidentId}}/triage"
+          }
+        },
+        {
+          "name": "19 评估师 a1 开始处置 POST /api/incidents/{id}/start",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('进入 IN_PROGRESS', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d.status).to.eql('IN_PROGRESS');",
+                  "  pm.collectionVariables.set('incidentVersion', String(d.version));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{analystToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{incidentVersion}},\"remark\":\"已接手排查 auth-node-2\"}"
+            },
+            "url": "{{baseUrl}}/api/incidents/{{incidentId}}/start"
+          }
+        },
+        {
+          "name": "20 评估师 a1 追加排查处置记录 POST /api/incidents/{id}/actions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('追加 DIAGNOSE 处置记录成功', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.actionType).to.eql('DIAGNOSE');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{analystToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"actionType\":\"DIAGNOSE\",\"actionDetail\":\"定位到连接池泄漏导致等待队列堆积\",\"costMinutes\":5}"
+            },
+            "url": "{{baseUrl}}/api/incidents/{{incidentId}}/actions"
+          }
+        },
+        {
+          "name": "21 评估师 a1 提请验证 POST /api/incidents/{id}/submit-verify",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('提请验证进入 PENDING_VERIFY 并同事务写 REPAIR', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d.status).to.eql('PENDING_VERIFY');",
+                  "  pm.collectionVariables.set('incidentVersion', String(d.version));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{analystToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{incidentVersion}},\"repairSummary\":\"重启异常节点并扩容连接池至 200\",\"verifyMethod\":\"登录统一认证并依次打开教务和门户\",\"expectedResult\":\"页面正常进入且耗时小于 2 秒\",\"costMinutes\":8}"
+            },
+            "url": "{{baseUrl}}/api/incidents/{{incidentId}}/submit-verify"
+          }
+        },
+        {
+          "name": "22 上报人 r1 验证通过 POST /api/incidents/{id}/verify",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('验证通过进入 RESOLVED 并写入 resolvedAt', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d.status).to.eql('RESOLVED');",
+                  "  pm.expect(d.resolvedAt).to.be.a('string').and.not.empty;",
+                  "  pm.collectionVariables.set('incidentVersion', String(d.version));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{reporterToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{incidentVersion}},\"passed\":true,\"reason\":\"复测 3 次登录均正常\"}"
+            },
+            "url": "{{baseUrl}}/api/incidents/{{incidentId}}/verify"
+          }
+        },
+        {
+          "name": "23 管理员 m1 复盘归档 POST /api/incidents/{id}/close",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('复盘归档进入 CLOSED', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d.status).to.eql('CLOSED');",
+                  "  pm.collectionVariables.set('incidentVersion', String(d.version));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{incidentVersion}},\"remark\":\"已复盘并补充连接池告警\"}"
+            },
+            "url": "{{baseUrl}}/api/incidents/{{incidentId}}/close"
+          }
+        },
+        {
+          "name": "24 查询工单详情与时间轴 GET /api/incidents/{id}/timeline",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('时间轴包含完整状态日志与处置记录', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d.total).to.be.at.least(8);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/incidents/{{incidentId}}/timeline?page=1&size=50"
+          }
+        },
+        {
+          "name": "25 管理员统计：等级分布 GET /api/stats/severity-summary",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('返回窗口内等级分布汇总', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data).to.be.an('array').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/stats/severity-summary?createdFrom=2026-01-01T01:00:00Z&createdTo=2026-01-01T02:00:00Z"
+          }
+        },
+        {
+          "name": "26 管理员统计：高风险资产 Top5 GET /api/stats/high-risk-assets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('返回高风险资产统计（AST-001 均恢复 900s）', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const list = pm.response.json().data;",
+                  "  pm.expect(list).to.be.an('array').and.not.empty;",
+                  "  pm.expect(list[0].avgRecoverySeconds).to.eql(900);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/stats/high-risk-assets?createdFrom=2026-01-01T01:00:00Z&createdTo=2026-01-01T02:00:00Z"
+          }
+        },
+        {
+          "name": "27 管理员统计：AI 定级一致率 GET /api/stats/ai-adoption-rate",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('返回一致率与平均评估耗时', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d.triagedCount).to.eql(3);",
+                  "  pm.expect(d.matchedCount).to.eql(2);",
+                  "  pm.expect(d.assessmentCount).to.eql(7);",
+                  "  pm.expect(d.avgLatencyMs).to.eql(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/stats/ai-adoption-rate?createdFrom=2026-01-01T01:00:00Z&createdTo=2026-01-01T02:00:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 异常流程、防重与并发冲突校验",
+      "item": [
+        {
+          "name": "28 [异常] 停用资产禁止新建工单（期望 40001）",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('nowIso', new Date(Date.now() - 60000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('返回 40001 拒绝停用资产提单', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.eql(40001);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{reporterToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"assetId\":{{disabledAssetId}},\"title\":\"停用资产建单校验\",\"description\":\"尝试使用已停用资产提交工单\",\"occurredAt\":\"{{nowIso}}\"}"
+            },
+            "url": "{{baseUrl}}/api/incidents"
+          }
+        },
+        {
+          "name": "29 [异常] 同分钟重复上报被唯一防重键拦截（期望 40902）",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('nowIso', new Date(Date.now() - 60000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('同分钟重复上报返回 40902', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.json().code).to.eql(40902);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{reporterToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"assetId\":{{enabledAssetId}},\"title\":\"{{dupTitle}}\",\"description\":\"重复提交测试\",\"occurredAt\":\"{{nowIso}}\"}"
+            },
+            "url": "{{baseUrl}}/api/incidents"
+          }
+        },
+        {
+          "name": "30 [异常] 已归档工单非法流转（期望 40901）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('CLOSED 工单再次开始处置返回 40901', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.json().code).to.eql(40901);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{analystToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{incidentVersion}},\"remark\":\"尝试非法跳回处理中\"}"
+            },
+            "url": "{{baseUrl}}/api/incidents/{{incidentId}}/start"
+          }
+        },
+        {
+          "name": "31 [辅助] 新建待分诊工单用于测试版本冲突与撤回",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('nowIso', new Date(Date.now() - 60000).toISOString());",
+                  "pm.variables.set('altTitle', '异常分支测试单-' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('新建测试单成功', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const d = pm.response.json().data;",
+                  "  pm.collectionVariables.set('altIncidentId', String(d.id));",
+                  "  pm.collectionVariables.set('altIncidentVersion', String(d.version));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{reporterToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"assetId\":{{enabledAssetId}},\"title\":\"{{altTitle}}\",\"description\":\"用于验证乐观锁版本冲突与上报人撤回分支\",\"occurredAt\":\"{{nowIso}}\"}"
+            },
+            "url": "{{baseUrl}}/api/incidents"
+          }
+        },
+        {
+          "name": "32 [异常] 过期版本号更新被乐观锁拒绝（期望 40903）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('版本不匹配返回 40903', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.json().code).to.eql(40903);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{reporterToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":99,\"description\":\"携带错误版本号提交\"}"
+            },
+            "url": "{{baseUrl}}/api/incidents/{{altIncidentId}}"
+          }
+        },
+        {
+          "name": "33 [异常分支] 上报人撤回未认领工单 POST /api/incidents/{id}/cancel",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('撤回成功进入 CANCELLED 终态', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.status).to.eql('CANCELLED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{reporterToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{altIncidentVersion}},\"reason\":\"现场确认自行恢复，主动撤回\"}"
+            },
+            "url": "{{baseUrl}}/api/incidents/{{altIncidentId}}/cancel"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 未认证与越权防护（40101 / 40301 / 40302）",
+      "item": [
+        {
+          "name": "34 [认证拦截] 未携带 Token 访问受保护接口（期望 40101）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('未登录访问返回 HTTP 401 / 40101', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json().code).to.eql(40101);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/incidents"
+          }
+        },
+        {
+          "name": "35 [纵向越权] 上报人访问管理员统计报表（期望 40301）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('非管理员调统计接口返回 40301', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.json().code).to.eql(40301);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{reporterToken}}" }],
+            "url": "{{baseUrl}}/api/stats/severity-summary"
+          }
+        },
+        {
+          "name": "36 [水平越权] 上报人 r2 读取 r1 的工单详情（期望 40302）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('跨用户读取他人单据返回 40302', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.json().code).to.eql(40302);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{reporter2Token}}" }],
+            "url": "{{baseUrl}}/api/incidents/{{incidentId}}"
+          }
+        },
+        {
+          "name": "37 [水平越权] 评估师 a2 访问 a1 负责的工单（期望 40302）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('非负责评估师无权查看他人已认领工单返回 40302', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.json().code).to.eql(40302);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{analyst2Token}}" }],
+            "url": "{{baseUrl}}/api/incidents/{{incidentId}}"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -5,12 +5,15 @@ import com.g01.incident.common.enums.SeverityCode;
 import com.g01.incident.exception.BusinessException;
 import com.g01.incident.foundation.Models.*;
 import com.g01.incident.security.UserContext;
+import com.g01.incident.service.assessment.PreviewAssessmentCache;
 import java.util.EnumMap;
 import java.util.List;
 import org.springframework.jdbc.core.DataClassRowMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import static com.g01.incident.common.ErrorCode.*;
 import static com.g01.incident.common.enums.UserRole.ADMIN;
@@ -23,10 +26,12 @@ public class CatalogService {
     private static final DataClassRowMapper<Asset> ASSETS = new DataClassRowMapper<>(Asset.class);
     private final JdbcTemplate db;
     private final AdminAudit audit;
+    private final PreviewAssessmentCache previewCache;
 
-    public CatalogService(JdbcTemplate db, AdminAudit audit) {
+    public CatalogService(JdbcTemplate db, AdminAudit audit, PreviewAssessmentCache previewCache) {
         this.db = db;
         this.audit = audit;
+        this.previewCache = previewCache;
     }
 
     @Transactional(readOnly=true)
@@ -84,6 +89,7 @@ public class CatalogService {
                     """, next.assetName(), next.category(), next.criticality(), next.ownerName(),
                     next.slaResponseMin(), next.status(), id);
             audit.asset(old, next);
+            clearPreviewAfterCommit();
         }
         return next;
     }
@@ -138,6 +144,20 @@ public class CatalogService {
                     next.aiPromptHint(), next.id());
             audit.rule(old, next);
         }
+        clearPreviewAfterCommit();
         return rules(false);
+    }
+
+    private void clearPreviewAfterCommit() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    previewCache.clear();
+                }
+            });
+        } else {
+            previewCache.clear();
+        }
     }
 }

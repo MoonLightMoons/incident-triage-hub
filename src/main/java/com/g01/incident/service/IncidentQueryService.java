@@ -127,7 +127,7 @@ public class IncidentQueryService {
         return normalized;
     }
 
-    private void validateWindow(LocalDateTime createdFrom, LocalDateTime createdTo) {
+    static void validateWindow(LocalDateTime createdFrom, LocalDateTime createdTo) {
         if ((createdFrom == null) != (createdTo == null)) {
             throw BusinessException.of(ErrorCode.PARAM_INVALID, "createdFrom 与 createdTo 必须同时提供或同时省略");
         }
@@ -136,7 +136,7 @@ public class IncidentQueryService {
         }
     }
 
-    private LocalDateTime toUtcOrNull(OffsetDateTime value, String field) {
+    static LocalDateTime toUtcOrNull(OffsetDateTime value, String field) {
         if (value == null) {
             return null;
         }

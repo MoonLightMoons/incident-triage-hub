@@ -24,10 +24,22 @@
         <mybatis-plus.version>3.5.9</mybatis-plus.version>
         <jjwt.version>0.12.6</jjwt.version>
         <knife4j.version>4.5.0</knife4j.version>
-        <!-- 与目标数据库 MySQL 8.4 LTS（团队统一 8.4.13）对齐：Connector/J 的 8.4 线
-             仅一个发行版，服务全部 8.4.x 服务端；Boot 3.3.5 默认托管 8.3.0，此处显式升级 -->
+        <spring-ai.version>1.0.3</spring-ai.version>
+        <!-- MySQL 服务端基准为 8.0.46，Connector/J 驱动版本独立管理。 -->
         <mysql-connector.version>8.4.0</mysql-connector.version>
     </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.ai</groupId>
+                <artifactId>spring-ai-bom</artifactId>
+                <version>${spring-ai.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
@@ -80,6 +92,11 @@
             <artifactId>jjwt-jackson</artifactId>
             <version>${jjwt.version}</version>
             <scope>runtime</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-openai</artifactId>
         </dependency>
 
         <dependency>

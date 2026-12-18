@@ -2,9 +2,12 @@ package com.g01.incident;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.g01.incident.exception.BusinessException;
 import com.g01.incident.service.rule.LocalRuleEngine;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -89,5 +92,47 @@ class LocalRuleEngineTest {
         LocalRuleEngine.Outcome outcome = LocalRuleEngine.evaluate("系统异常", "网关返回，核心接口超时严重", 3);
         assertEquals("核心接口超时", outcome.matchedKeyword());
         assertEquals(55, outcome.impactScore()); // 20 + 35
+    }
+
+    @Test
+    @DisplayName("自定义配置生效：按配置资产基础分与信号词加分（最高命中档）计算")
+    void customConfigEvaluation() {
+        LocalRuleEngine.Config custom = LocalRuleEngine.validateAndNormalize(new LocalRuleEngine.Config(
+                List.of(
+                        new LocalRuleEngine.AssetScore(5, 50),
+                        new LocalRuleEngine.AssetScore(4, 35),
+                        new LocalRuleEngine.AssetScore(3, 25),
+                        new LocalRuleEngine.AssetScore(2, 15),
+                        new LocalRuleEngine.AssetScore(1, 5)
+                ),
+                List.of(
+                        new LocalRuleEngine.SignalTier(20, List.of("偶发抖动"), "局部抖动", "网络抖动", "观察监控"),
+                        new LocalRuleEngine.SignalTier(45, List.of("Redis崩溃", "主库只读"), "核心缓存不可用", "中间件故障", "切换主备")
+                )
+        ));
+        // 规范化后资产按 1→5 升序，信号词按 bonus 降序
+        assertEquals(1, custom.assetScores().get(0).criticality());
+        assertEquals(45, custom.signalTiers().get(0).bonus());
+
+        // 同时命中 45 与 20，仅取最高档 45，忽略大小写匹配 redis崩溃
+        LocalRuleEngine.Outcome outcome = LocalRuleEngine.evaluate("redis崩溃 伴随 偶发抖动", "", 4, custom);
+        assertEquals(80, outcome.impactScore()); // 35 + 45
+        assertEquals("Redis崩溃", outcome.matchedKeyword());
+        assertEquals("核心缓存不可用", outcome.affectedScope());
+    }
+
+    @Test
+    @DisplayName("配置校验：拒绝缺失/重复资产重要度与跨档重复信号词")
+    void configValidationRejectsInvalidInputs() {
+        List<LocalRuleEngine.AssetScore> validAssets = LocalRuleEngine.defaultConfig().assetScores();
+        // 缺少重要度 5
+        assertThrows(BusinessException.class, () -> LocalRuleEngine.validateAndNormalize(
+                new LocalRuleEngine.Config(validAssets.subList(0, 4), List.of())));
+        // 跨档重复关键词（忽略大小写）
+        LocalRuleEngine.Config dupKeywords = new LocalRuleEngine.Config(validAssets, List.of(
+                new LocalRuleEngine.SignalTier(50, List.of("CPU飙升"), "范围A", "根因A", "措施A"),
+                new LocalRuleEngine.SignalTier(20, List.of("cpu飙升"), "范围B", "根因B", "措施B")
+        ));
+        assertThrows(BusinessException.class, () -> LocalRuleEngine.validateAndNormalize(dupKeywords));
     }
 }

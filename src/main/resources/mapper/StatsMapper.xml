@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.g01.incident.mapper.StatsMapper">
+    <sql id="window">
+        <if test="start != null">
+            AND i.created_at >= #{start} AND i.created_at &lt; #{end}
+        </if>
+    </sql>
+
+    <select id="summary" resultType="com.g01.incident.mapper.StatsMapper$Summary">
+        SELECT final_severity, status, COUNT(*), ROUND(AVG(impact_score), 2)
+        FROM biz_incident i WHERE final_severity IS NOT NULL
+        <include refid="window"/>
+        GROUP BY final_severity, status ORDER BY final_severity, status
+    </select>
+
+    <select id="assets" resultType="com.g01.incident.mapper.StatsMapper$Asset">
+        SELECT asset_id, asset_name, COUNT(*) AS incidents, COUNT(duration_us),
+               ROUND(AVG(duration_us) / 1000000, 2)
+        FROM (
+            SELECT i.asset_id, a.asset_name,
+                   CASE WHEN i.status IN ('RESOLVED','CLOSED') AND i.resolved_at >= i.occurred_at
+                        THEN TIMESTAMPDIFF(MICROSECOND, i.occurred_at, i.resolved_at) END AS duration_us
+            FROM biz_incident i JOIN biz_asset a ON a.id = i.asset_id
+            WHERE i.status NOT IN ('REJECTED','CANCELLED')
+            <include refid="window"/>
+        ) samples
+        GROUP BY asset_id, asset_name ORDER BY incidents DESC, asset_id LIMIT 5
+    </select>
+
+    <!-- 先独立聚合，复评只改变评估次数和平均延迟。 -->
+    <select id="adoption" resultType="com.g01.incident.mapper.StatsMapper$Adoption">
+        SELECT triaged, matched, ROUND(CAST(matched AS DECIMAL(30,10)) / NULLIF(triaged,0),4),
+               assessments, avg_ms
+        FROM (
+            SELECT COUNT(*) AS triaged, COUNT(CASE WHEN ai_severity = final_severity THEN 1 END) AS matched
+            FROM biz_incident i WHERE final_severity IS NOT NULL
+            <include refid="window"/>
+        ) decisions CROSS JOIN (
+            SELECT COUNT(*) AS assessments, ROUND(AVG(a.latency_ms),2) AS avg_ms
+            FROM biz_incident i JOIN biz_ai_assessment a ON a.incident_id = i.id
+            WHERE 1=1 <include refid="window"/>
+        ) history
+    </select>
+</mapper>

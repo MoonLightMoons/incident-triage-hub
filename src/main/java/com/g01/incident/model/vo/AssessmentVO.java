@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.LocalDateTime;
 
 /**
- * 评估记录视图（契约 §5「评估对象结构」）。成员 C 负责产出与落库，成员 B 只消费。
+ * 评估记录视图（契约 §5「评估对象结构」）。
  *
  * <p>已落库记录额外包含 {@code id}、{@code createdAt} 与 {@code isAdopted}；
  * 上报前预评估不落库，因此不会有这三个字段的值。
