@@ -15,14 +15,17 @@ export async function startModel() {
             rootCauseGuess:'待确认',mitigationSteps:'查看日志'}
         switch (state.mode) {
             case 'timeout': await wait(1600); break
-            case 'error': res.writeHead(503); res.end(); return
+            // 400 是不可重试的模型错误，避免 503 触发 Spring AI 指数退避。
+            case 'error': res.writeHead(400); res.end('invalid request'); return
             case 'missing': delete result.affectedScope; break
             case 'range': result.impactScore=101; break
             case 'mismatch': result.suggestedSeverity='P3'; break
             case 'pause': state.started(); await state.resume; break
         }
         const content = state.mode==='invalid' ? '{' : JSON.stringify(result)
-        res.end(JSON.stringify({choices:[{message:{content}}]}))
+        res.setHeader('Content-Type','application/json')
+        res.end(JSON.stringify({id:'qa',object:'chat.completion',created:1700000000,model:'qa-model',
+            choices:[{index:0,finish_reason:'stop',message:{role:'assistant',content}}]}))
     })
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
     return {state,stop:()=>server.close(),env:{AI_BASE_URL:'http://127.0.0.1:'+server.address().port+'/v1',
@@ -45,7 +48,12 @@ export async function testAssessment({login,get,put,post,query}, state) {
         state.mode = mode
         const start = state.calls
         const result = await post(preview,r,sample)
-        assert.equal(result.engineType,mode==='ok'?'LLM_API':'RULE_FALLBACK',mode)
+        // 与 ExternalModel.parseLenient 保持一致，非空回复允许补字段、校正分数或直接展示文本。
+        assert.equal(result.engineType,['error','timeout'].includes(mode)?'RULE_FALLBACK':'LLM_API',mode)
+        if (mode==='missing') assert.equal(result.affectedScope,'待确认')
+        if (mode==='range') assert.equal(result.impactScore,100)
+        if (mode==='mismatch') assert.equal(result.suggestedSeverity,'P1')
+        if (mode==='invalid') assert.equal(result.mitigationSteps,'{')
         assert.equal(result.id,undefined)
         assert.equal(state.calls,start+1)
     }

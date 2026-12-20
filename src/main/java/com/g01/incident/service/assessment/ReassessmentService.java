@@ -4,6 +4,7 @@ import com.g01.incident.common.ErrorCode;
 import com.g01.incident.common.enums.UserRole;
 import com.g01.incident.exception.BusinessException;
 import com.g01.incident.mapper.IncidentMapper;
+import com.g01.incident.mapper.UserMapper;
 import com.g01.incident.model.entity.Incident;
 import com.g01.incident.model.vo.AssessmentVO;
 import com.g01.incident.security.UserContext;
@@ -13,7 +14,6 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.Set;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -24,16 +24,16 @@ public class ReassessmentService {
     private final IncidentAccessGuard guard;
     private final AssessmentPort assessments;
     private final TransactionTemplate writes;
-    private final JdbcTemplate db;
+    private final UserMapper users;
     private final Clock clock;
 
     public ReassessmentService(IncidentMapper incidents, IncidentAccessGuard guard, AssessmentPort assessments,
-                               TransactionTemplate writes, JdbcTemplate db, Clock clock) {
+                               TransactionTemplate writes, UserMapper users, Clock clock) {
         this.incidents = incidents;
         this.guard = guard;
         this.assessments = assessments;
         this.writes = writes;
-        this.db = db;
+        this.users = users;
         this.clock = clock;
     }
 
@@ -44,11 +44,9 @@ public class ReassessmentService {
         var outcome = assessments.reassess(before.getAssetId(), before.getTitle(), before.getDescription());
         return writes.execute(tx -> {
             // 模型等待期间可能发生改密、停用或角色变化。锁定当前账号直到评估写入完成。
-            var roles = db.queryForList("""
-                    SELECT role FROM sys_user WHERE id=? AND status=1 AND token_version=? FOR SHARE
-                    """, String.class, user.userId(), user.tokenVersion());
-            if (roles.isEmpty()) throw new BusinessException(ErrorCode.AUTH_FAILED);
-            if (!roles.getFirst().equals(user.role().name())) throw new BusinessException(ErrorCode.ROLE_FORBIDDEN);
+            var role = users.lockActiveRole(user.userId(), user.tokenVersion());
+            if (role == null) throw new BusinessException(ErrorCode.AUTH_FAILED);
+            if (role != user.role()) throw new BusinessException(ErrorCode.ROLE_FORBIDDEN);
             Incident current = incidents.selectForUpdate(id);
             check(current, user);
             if (!before.getVersion().equals(current.getVersion()) || !before.getStatus().equals(current.getStatus())

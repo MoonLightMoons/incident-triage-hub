@@ -22,7 +22,8 @@ Invoke-RestMethod "$api/severity-rules" -Headers $headers
 
 - 01 健康，02–05 注册、登录、个人资料、改密，06–08 用户，09–12 资产，13–14 分级规则。请求及响应见 [API 契约](api.md)。
 - `UserContext` 提供当前用户 ID 和数据库实时角色。B 仍需在工单服务中校验归属、状态和版本。引用停用资产的历史单保留关联。
-- A 的新增模块位于 `com.g01.incident.foundation`，使用 Spring JDBC 参数绑定及 Spring 事务，未按设计示例拆为 MyBatis-Plus Wrapper 和 XML。MyBatis-Plus 依赖与配置保留。审计写入要求现有事务，更新前锁定目标，四档按编码排序加锁。只追加发生变化的业务字段，无变化不写审计。没有新增审计查询 API。
+- 账号、资产、分级规则、评分配置、模型配置和管理审计通过 [Mapper 接口](../src/main/java/com/g01/incident/mapper) 访问数据库。用户和资产列表使用 MyBatis-Plus 分页，讨论消息用 `BaseMapper.insert` 回填主键。加锁、条件更新、联表查询和配置写入集中在 [Mapper XML](../src/main/resources/mapper)。
+- Spring 事务由服务层管理。修改账号先锁定最小主键行，再按 ID 锁定启用的管理员。四档分级规则按编码排序加锁。管理审计与业务变更同事务，只记录变化的字段。
 - 资产及规则修改时，省略或传 null 的字段保持原值。可选文本可用空字符串清空。普通角色请求资产列表只会看到启用项。
 
 ## 复验

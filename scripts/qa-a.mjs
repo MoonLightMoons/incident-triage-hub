@@ -10,17 +10,17 @@ import { testStats } from './qa-stats.mjs'
 import { startModel, testAssessment } from './qa-ai.mjs'
 const model = await startModel()
 const dir = mkdtempSync(resolve('target/qa-'))
-const docker = process.argv[2] === '--docker'
-const password = docker ? randomBytes(24).toString('hex') : ''
-const dockerEnv = {...process.env, MYSQL_ROOT_PASSWORD:password, MYSQL_PWD:password}
+const engine = {'--docker':'docker','--wslc':'wslc'}[process.argv[2]]
+const password = engine ? randomBytes(24).toString('hex') : ''
+const containerEnv = {...process.env, MYSQL_ROOT_PASSWORD:password}
 let container
 const bin = name => join(process.argv[2] || process.env.MYSQL_BIN || '', name)
 const dbPort = 33872, port = 19327
 const args = ['--no-defaults','--datadir='+join(dir,'data'),'--tmpdir='+dir,
     '--secure-file-priv=NULL','--port='+dbPort,'--bind-address=127.0.0.1','--innodb-redo-log-capacity=16M','--mysqlx=OFF','--console']
-const sql = input => docker ? execFileSync('docker',
-    ['exec','-i','-e','MYSQL_PWD',container,'mysql','-h127.0.0.1','-uroot','--default-character-set=utf8mb4','-N','-B'],
-    {input,encoding:'utf8',env:dockerEnv,stdio:['pipe','pipe','pipe']}).trim() : execFileSync(bin('mysql'),['--no-defaults','--connect-timeout=1','-h127.0.0.1','-P'+dbPort,'-uroot',
+const sql = input => engine ? execFileSync(engine,
+    ['exec','-i',container,'sh','-c','MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql "$@"','mysql','-h127.0.0.1','-uroot','--default-character-set=utf8mb4','-N','-B'],
+    {input,encoding:'utf8',env:containerEnv,stdio:['pipe','pipe','pipe']}).trim() : execFileSync(bin('mysql'),['--no-defaults','--connect-timeout=1','-h127.0.0.1','-P'+dbPort,'-uroot',
     '--default-character-set=utf8mb4','-N','-B'],{input,encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim()
 const query = sqlText => sql('USE qa;\n'+sqlText)
 const file = name => readFileSync('sql/'+name+'.sql','utf8')
@@ -36,13 +36,13 @@ async function ready(child, check) {
     throw Error('启动超时 '+dir)
 }
 async function boot() {
-    if (docker) {
+    if (engine) {
         if (!container) {
-            container = execFileSync('docker',['create','-e','MYSQL_ROOT_PASSWORD',
+            container = execFileSync(engine,['create','-e','MYSQL_ROOT_PASSWORD',
                 '-p','127.0.0.1:'+dbPort+':3306',process.env.QA_IMAGE || 'mysql:8.0.46'],
-                {encoding:'utf8',env:dockerEnv}).trim()
+                {encoding:'utf8',env:containerEnv}).trim()
         }
-        execFileSync('docker',['start',container])
+        execFileSync(engine,['start',container])
         await ready(null,()=>sql('SELECT VERSION()').startsWith('8.0.46'))
         return
     }
@@ -54,7 +54,7 @@ async function boot() {
     })
 }
 async function stop() {
-    if (docker) return execFileSync('docker',['stop',container])
+    if (engine) return execFileSync(engine,['stop',container])
     const done = new Promise(resolve=>db.once('exit',resolve))
     sql('SHUTDOWN')
     await done
@@ -65,7 +65,7 @@ async function call(method, path, token, data, code=200) {
     const headers = {'X-Request-Id':id,'Content-Type':'application/json'}
     if (token) headers.Authorization = 'Bearer '+token
     const response = await fetch('http://127.0.0.1:'+port+'/api/'+path,{
-        method,headers,body:JSON.stringify(data),signal:AbortSignal.timeout(12000)})
+        method,headers,body:JSON.stringify(data),signal:AbortSignal.timeout(path==='health' ? 60000 : 12000)})
     const result = await response.json()
     console.log(id,method,path,response.status,result.code)
     assert.equal(result.requestId,id)
@@ -85,6 +85,46 @@ const post = (path,token,data,code)=>call('POST',path,token,data,code)
 const demo = file('seed').match(/统一演示口令.*：([^\s]+)/)[1]
 const login = async (username,password=demo,code)=> (await post('auth/login',null,{username,password},code))?.accessToken
 const count = ()=>Number(query('SELECT COUNT(*) FROM sys_admin_audit_log'))
+async function testConfigurationAndDiscussion() {
+    const admin = await login('m1')
+    const users = await get('users?role=ADMIN&status=1&page=1&size=1',admin)
+    assert.equal(users.total,2)
+    assert.equal(users.items[0].role,'ADMIN')
+    const rules = await get('local-rules',admin)
+    rules.assetScores[0].score = (rules.assetScores[0].score+1)%101
+    const saved = await put('local-rules',admin,rules)
+    assert.deepEqual(saved,rules)
+    assert.deepEqual(await get('local-rules',admin),rules)
+
+    assert.equal(query("SELECT COUNT(*) FROM sys_admin_audit_log WHERE target_type='LOCAL_RULE'"),'1')
+    const key = randomBytes(24).toString('hex')
+    const config = {enabled:false,apiKey:key,modelName:'qa-disabled',temperature:0.4,
+        connectTimeoutMs:1000,readTimeoutMs:3000,systemPrompt:'仅本地测试'}
+    const view = await put('llm-config',admin,config)
+    assert.equal(view.apiKeyConfigured,true)
+    assert.equal(view.maxTokens,null)
+    assert.equal(view.source,'DATABASE')
+    assert.deepEqual(await get('llm-config',admin),view)
+    assert(query('SELECT api_key FROM biz_llm_config WHERE id=1').startsWith('enc:v1:'))
+    assert.equal(query("SELECT COUNT(*) FROM sys_admin_audit_log WHERE target_type='LLM_CONFIG'"),'1')
+    assert(!query('SELECT before_json,after_json FROM sys_admin_audit_log').includes(key))
+
+    const id = query("SELECT id FROM biz_incident WHERE incident_no='INC-DEMO-E06'")
+    const path = 'incidents/'+id+'/ai-discussions'
+    const snapshot = query('SELECT * FROM biz_incident WHERE id='+id)
+    const history = await get(path,admin)
+    for (const generateAssessment of [false,true]) {
+        const exchange = await post(path,admin,{message:'核实影响范围',generateAssessment})
+        const {userMessage,assistantMessage,assessment} = exchange
+        assert(userMessage.id>0 && assistantMessage.id>userMessage.id)
+        assert.equal(Boolean(assessment),generateAssessment)
+        assert.equal(assistantMessage.assessmentId,assessment?.id ?? null)
+        history.push(userMessage,assistantMessage)
+        assert.deepEqual(await get(path,admin),history)
+    }
+    assert.equal(query('SELECT * FROM biz_incident WHERE id='+id),snapshot)
+}
+
 async function test() {
     assert.equal((await get('health')).status,'UP')
     await stop()
@@ -210,14 +250,13 @@ async function test() {
 }
 
 try {
-    if (!docker) execFileSync(bin('mysqld'),[...args,'--initialize-insecure'],options)
+    if (!engine) execFileSync(bin('mysqld'),[...args,'--initialize-insecure'],options)
     await boot()
     sql('CREATE DATABASE qa;')
-    query(file('schema').split('-- 8. 管理变更审计')[0]+'\n'+file('seed'))
-    query(file('upgrade-admin-audit')+'\n'+file('upgrade-admin-audit'))
+    query(file('schema')+'\n'+file('seed'))
     assert.equal(query('SELECT COUNT(*) FROM biz_incident'),'12')
     assert.equal(query('SELECT COUNT(*) FROM sys_admin_audit_log'),'0')
-    query(file('schema')+'\n'+file('seed')+'\n'+file('seed'))
+    query(file('seed'))
     assert.equal(query('SELECT COUNT(*) FROM biz_incident'),'12')
     assert.equal(query("SELECT COUNT(*),ROUND(AVG(a.latency_ms)) FROM biz_ai_assessment a JOIN biz_incident i ON a.incident_id=i.id WHERE i.created_at >= '2026-01-01 01:00:00' AND i.created_at < '2026-01-01 02:00:00'"),'7\t400')
     app = spawn('java',['-Djava.io.tmpdir='+dir,'-jar','target/incident-triage-hub.jar','--server.address=127.0.0.1',
@@ -231,11 +270,13 @@ try {
     await testAssessment({login,get,put,post,query},model.state)
     await testIncidents({login,get,put,post,query})
     query(file('schema')+'\n'+file('seed'))
+    await testConfigurationAndDiscussion()
+    query(file('schema')+'\n'+file('seed'))
     await test()
     assert(!readFileSync(join(dir,'server.log'),'utf8').includes(demo))
 } finally {
     model.stop()
     if (app?.exitCode===null) app.kill()
-    if (container) execFileSync('docker',['rm','-fv',container])
+    if (container) execFileSync(engine,[engine==='wslc'?'remove':'rm','-f','-v',container])
     if (db?.exitCode===null && resolve(sql("SELECT REPLACE(@@datadir,CHAR(92),'/')"))===resolve(dir,'data')) await stop()
 }

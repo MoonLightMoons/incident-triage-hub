@@ -5,7 +5,10 @@ import com.g01.incident.common.enums.UserRole;
 import com.g01.incident.exception.BusinessException;
 import com.g01.incident.foundation.LocalRuleService;
 import com.g01.incident.mapper.CollaborationMapper;
+import com.g01.incident.mapper.DiscussionMapper;
 import com.g01.incident.mapper.IncidentMapper;
+import com.g01.incident.mapper.UserMapper;
+import com.g01.incident.model.entity.AiDiscussion;
 import com.g01.incident.model.entity.Incident;
 import com.g01.incident.model.row.AssetRow;
 import com.g01.incident.model.vo.AssessmentVO;
@@ -15,9 +18,6 @@ import com.g01.incident.service.port.AssessmentPort;
 import com.g01.incident.service.rule.LocalRuleEngine;
 import com.g01.incident.service.rule.SensitiveTextDetector;
 import java.io.IOException;
-import java.sql.PreparedStatement;
-import java.sql.Statement;
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -25,9 +25,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.support.GeneratedKeyHolder;
-import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -76,7 +73,8 @@ public class AiDiscussionService {
     private final ExternalModel externalModel;
     private final LocalRuleService localRuleService;
     private final TransactionTemplate writes;
-    private final JdbcTemplate db;
+    private final UserMapper users;
+    private final DiscussionMapper discussions;
     private final Clock clock;
 
     public AiDiscussionService(IncidentMapper incidents,
@@ -86,7 +84,8 @@ public class AiDiscussionService {
                                ExternalModel externalModel,
                                LocalRuleService localRuleService,
                                TransactionTemplate writes,
-                               JdbcTemplate db,
+                               UserMapper users,
+                               DiscussionMapper discussions,
                                Clock clock) {
         this.incidents = incidents;
         this.collaborationMapper = collaborationMapper;
@@ -95,7 +94,8 @@ public class AiDiscussionService {
         this.externalModel = externalModel;
         this.localRuleService = localRuleService;
         this.writes = writes;
-        this.db = db;
+        this.users = users;
+        this.discussions = discussions;
         this.clock = clock;
     }
 
@@ -103,7 +103,7 @@ public class AiDiscussionService {
         var user = UserContext.require();
         Incident ticket = incidents.selectById(incidentId);
         checkView(ticket, user);
-        return queryDiscussions(incidentId);
+        return discussions.history(incidentId);
     }
 
     /** 同步多轮讨论（向后兼容非流式调用）。 */
@@ -184,7 +184,7 @@ public class AiDiscussionService {
             throw BusinessException.of(ErrorCode.PARAM_INVALID, "关联资产不存在");
         }
         int criticality = asset.getCriticality() == null ? 1 : asset.getCriticality();
-        List<DiscussionItem> existing = queryDiscussions(incidentId);
+        List<DiscussionItem> existing = discussions.history(incidentId);
         List<ExternalModel.HistoryTurn> history = existing.stream()
                 .skip(Math.max(0, existing.size() - MAX_HISTORY_TURNS))
                 .map(item -> new ExternalModel.HistoryTurn(item.role(), item.content()))
@@ -217,11 +217,9 @@ public class AiDiscussionService {
 
         var user = ctx.user();
         return writes.execute(tx -> {
-            var roles = db.queryForList("""
-                    SELECT role FROM sys_user WHERE id=? AND status=1 AND token_version=? FOR SHARE
-                    """, String.class, user.userId(), user.tokenVersion());
-            if (roles.isEmpty()) throw new BusinessException(ErrorCode.AUTH_FAILED);
-            if (!roles.getFirst().equals(user.role().name())) throw new BusinessException(ErrorCode.ROLE_FORBIDDEN);
+            var role = users.lockActiveRole(user.userId(), user.tokenVersion());
+            if (role == null) throw new BusinessException(ErrorCode.AUTH_FAILED);
+            if (role != user.role()) throw new BusinessException(ErrorCode.ROLE_FORBIDDEN);
 
             Incident current = incidents.selectForUpdate(incidentId);
             checkDiscussable(current, user);
@@ -311,20 +309,14 @@ public class AiDiscussionService {
                     latest.getAffectedScope(), latest.getRootCauseGuess(), latest.getMitigationSteps()));
         }
 
-        List<String> recentActions = db.query("""
-                SELECT action_type, action_detail, verify_method, expected_result
-                FROM biz_incident_action
-                WHERE incident_id = ?
-                ORDER BY created_at DESC, id DESC
-                LIMIT 5
-                """, (rs, i) -> {
-            String line = "[" + rs.getString("action_type") + "] " + rs.getString("action_detail");
-            String vm = rs.getString("verify_method");
+        List<String> recentActions = discussions.recentActions(ticket.getId()).stream().map(action -> {
+            String line = "[" + action.actionType() + "] " + action.actionDetail();
+            String vm = action.verifyMethod();
             if (vm != null && !vm.isBlank()) {
-                line += "（验证方法：" + vm + "；预期：" + rs.getString("expected_result") + "）";
+                line += "（验证方法：" + vm + "；预期：" + action.expectedResult() + "）";
             }
             return line;
-        }, ticket.getId());
+        }).toList();
         if (!recentActions.isEmpty()) {
             sb.append("近期现场处置记录（最新在前）：\n");
             for (String line : recentActions) {
@@ -334,56 +326,26 @@ public class AiDiscussionService {
         return sb.toString();
     }
 
-    private List<DiscussionItem> queryDiscussions(long incidentId) {
-        return db.query("""
-                SELECT d.id, d.role, d.operator_id, u.real_name AS operator_name,
-                       d.content, d.assessment_id, d.engine_type, d.model_name, d.latency_ms, d.created_at
-                FROM biz_ai_discussion d
-                JOIN sys_user u ON u.id = d.operator_id
-                WHERE d.incident_id = ?
-                ORDER BY d.created_at ASC, d.id ASC
-                """, (rs, i) -> new DiscussionItem(
-                rs.getLong("id"),
-                rs.getString("role"),
-                rs.getLong("operator_id"),
-                rs.getString("operator_name"),
-                rs.getString("content"),
-                rs.getObject("assessment_id") == null ? null : rs.getLong("assessment_id"),
-                rs.getString("engine_type"),
-                rs.getString("model_name"),
-                rs.getObject("latency_ms") == null ? null : rs.getInt("latency_ms"),
-                rs.getTimestamp("created_at").toLocalDateTime()
-        ), incidentId);
-    }
-
     private long insertDiscussion(long incidentId, String role, long operatorId, String content,
                                   Long assessmentId, String engineType, String modelName,
                                   Integer latencyMs, LocalDateTime createdAt) {
-        KeyHolder keys = new GeneratedKeyHolder();
-        db.update(con -> {
-            PreparedStatement ps = con.prepareStatement("""
-                    INSERT INTO biz_ai_discussion
-                    (incident_id, role, operator_id, content, assessment_id, engine_type, model_name, latency_ms, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, Statement.RETURN_GENERATED_KEYS);
-            ps.setLong(1, incidentId);
-            ps.setString(2, role);
-            ps.setLong(3, operatorId);
-            ps.setString(4, truncate(content, 4000));
-            if (assessmentId == null) ps.setNull(5, java.sql.Types.BIGINT); else ps.setLong(5, assessmentId);
-            if (engineType == null) ps.setNull(6, java.sql.Types.VARCHAR); else ps.setString(6, engineType);
-            if (modelName == null) ps.setNull(7, java.sql.Types.VARCHAR); else ps.setString(7, modelName);
-            if (latencyMs == null) ps.setNull(8, java.sql.Types.INTEGER); else ps.setInt(8, latencyMs);
-            ps.setTimestamp(9, Timestamp.valueOf(createdAt));
-            return ps;
-        }, keys);
-        Number key = keys.getKey();
-        return key == null ? 0L : key.longValue();
+        AiDiscussion row = new AiDiscussion();
+        row.setIncidentId(incidentId);
+        row.setRole(role);
+        row.setOperatorId(operatorId);
+        row.setContent(truncate(content, 4000));
+        row.setAssessmentId(assessmentId);
+        row.setEngineType(engineType);
+        row.setModelName(modelName);
+        row.setLatencyMs(latencyMs);
+        row.setCreatedAt(createdAt);
+        discussions.insert(row);
+        return row.getId() == null ? 0L : row.getId();
     }
 
     private String queryRealName(long userId) {
-        List<String> names = db.queryForList("SELECT real_name FROM sys_user WHERE id = ?", String.class, userId);
-        return names.isEmpty() ? "" : names.getFirst();
+        String name = users.realName(userId);
+        return name == null ? "" : name;
     }
 
     private void checkView(Incident item, UserContext.LoginUser user) {

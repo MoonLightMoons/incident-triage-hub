@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.g01.incident.mapper.UserMapper">
+    <sql id="publicColumns">id, username, real_name, role, department, phone, status</sql>
+
+    <insert id="register">
+        INSERT INTO sys_user(username,password_hash,real_name,role,department,phone,created_at,updated_at)
+        VALUES (#{username}, #{hash}, #{realName}, 'REPORTER', #{department}, #{phone}, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+    </insert>
+    <select id="findByUsername" resultType="com.g01.incident.foundation.Models$User">
+        SELECT <include refid="publicColumns"/> FROM sys_user WHERE username = #{username}
+    </select>
+    <select id="credentials" resultType="com.g01.incident.mapper.UserMapper$Credentials">
+        SELECT id, password_hash, username, role, token_version FROM sys_user WHERE username = #{username} AND status = 1
+    </select>
+    <select id="authState" resultType="com.g01.incident.security.AuthState">
+        SELECT id AS user_id, username, role, status AS active, token_version FROM sys_user WHERE id = #{id}
+    </select>
+    <select id="realName" resultType="string">
+        SELECT real_name FROM sys_user WHERE id = #{id}
+    </select>
+    <select id="lockActiveRole" resultType="com.g01.incident.common.enums.UserRole">
+        SELECT role FROM sys_user WHERE id = #{id} AND status = 1 AND token_version = #{version} FOR SHARE
+    </select>
+    <select id="lockPassword" resultType="string">
+        SELECT password_hash FROM sys_user WHERE id = #{id} FOR UPDATE
+    </select>
+    <update id="changePassword">
+        UPDATE sys_user SET password_hash = #{hash}, token_version = token_version + 1, updated_at = UTC_TIMESTAMP(6)
+        WHERE id = #{id}
+    </update>
+    <select id="find" resultType="com.g01.incident.foundation.Models$User">
+        SELECT <include refid="publicColumns"/> FROM sys_user WHERE id = #{id}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+    <select id="search" resultType="com.g01.incident.foundation.Models$User">
+        SELECT <include refid="publicColumns"/> FROM sys_user WHERE LOCATE(#{name}, username) > 0
+        <if test="role != null">AND role = #{role}</if>
+        <if test="status != null">AND status = #{status}</if>
+        ORDER BY id DESC
+    </select>
+    <select id="lockFirstId" resultType="long">
+        SELECT id FROM sys_user FORCE INDEX (PRIMARY) ORDER BY id LIMIT 1 FOR UPDATE
+    </select>
+    <select id="lockAdmins" resultType="long">
+        SELECT id FROM sys_user WHERE role = 'ADMIN' AND status = 1 ORDER BY id FOR UPDATE
+    </select>
+    <update id="changeAccess">
+        UPDATE sys_user SET role = #{role}, status = #{status}, token_version = token_version + #{increment},
+            updated_at = UTC_TIMESTAMP(6) WHERE id = #{id}
+    </update>
+</mapper>
