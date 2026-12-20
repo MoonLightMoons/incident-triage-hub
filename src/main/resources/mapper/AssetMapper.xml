@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.g01.incident.mapper.AssetMapper">
+    <sql id="columns">id, asset_code, asset_name, category, criticality, owner_name, sla_response_min, status</sql>
+
+    <select id="search" resultType="com.g01.incident.foundation.Models$Asset">
+        SELECT <include refid="columns"/> FROM biz_asset
+        WHERE (LOCATE(#{keyword}, asset_code) > 0 OR LOCATE(#{keyword}, asset_name) > 0)
+        <if test="category != null">AND category = #{category}</if>
+        <if test="status != null">AND status = #{status}</if>
+        ORDER BY id DESC
+    </select>
+    <select id="find" resultType="com.g01.incident.foundation.Models$Asset">
+        SELECT <include refid="columns"/> FROM biz_asset WHERE id = #{id}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+    <select id="findByCode" resultType="com.g01.incident.foundation.Models$Asset">
+        SELECT <include refid="columns"/> FROM biz_asset WHERE asset_code = #{code}
+    </select>
+    <insert id="create">
+        INSERT INTO biz_asset(asset_code, asset_name, category, criticality, owner_name,
+                              sla_response_min, status, created_at, updated_at)
+        VALUES (#{assetCode}, #{assetName}, #{category}, #{criticality}, #{ownerName},
+                #{slaResponseMin}, #{status}, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+    </insert>
+    <update id="change">
+        UPDATE biz_asset SET asset_name = #{assetName}, category = #{category}, criticality = #{criticality},
+            owner_name = #{ownerName}, sla_response_min = #{slaResponseMin}, status = #{status},
+            updated_at = UTC_TIMESTAMP(6) WHERE id = #{id}
+    </update>
+</mapper>

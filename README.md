@@ -59,7 +59,7 @@ Java 21 后端已实现 [38 个接口](docs/api.md)，支持三类角色、双�
 
 未配置模型时使用本地规则。启用外部模型时，通过环境变量设置 `AI_BASE_URL`（含版本路径，例如 `https://example.org/v1` 或 `http://127.0.0.1:11434/v1`）、`AI_API_KEY` 和 `AI_MODEL`。应用追加 `/chat/completions`，不要重复填写。连接和读取超时默认分别为 2000、5000 毫秒，支持 HTTP 与 HTTPS 及 Spring AI 默认重试。
 
-在项目根目录执行 `mvn clean verify` 后运行 `node scripts/qa-a.mjs --docker`，需要 Docker、Node.js 24 及空闲端口 33872、19327。脚本创建独立 MySQL 8.0.46 容器和本地模型模拟服务，结束时删除该测试容器。也可传入本机 MySQL 的 bin 目录代替 `--docker`。
+在项目根目录执行 `mvn clean verify`，再用 Node.js 24 运行 `node scripts/qa-a.mjs --wslc`。使用 Docker 时将参数换成 `--docker`，也可传入本机 MySQL 的 bin 目录。脚本需要端口 33872、19327 空闲，会创建独立的 MySQL 8.0.46 测试实例和本地模拟模型，验证断库恢复、权限、并发、配置审计及讨论记录。容器模式结束后自动移除测试容器。
 
 ## 快速开始（本地开发）
 

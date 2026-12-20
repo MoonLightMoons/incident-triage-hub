@@ -4,8 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.g01.incident.common.context.RequestContext;
 import com.g01.incident.foundation.Models.*;
+import com.g01.incident.mapper.AdminAuditMapper;
 import com.g01.incident.security.UserContext;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,11 +13,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 @Transactional(propagation = Propagation.MANDATORY)
 public class AdminAudit {
-    private final JdbcTemplate db;
+    private final AdminAuditMapper adminAudit;
     private final ObjectMapper json;
 
-    public AdminAudit(JdbcTemplate db, ObjectMapper json) {
-        this.db = db;
+    public AdminAudit(AdminAuditMapper adminAudit, ObjectMapper json) {
+        this.adminAudit = adminAudit;
         this.json = json;
     }
 
@@ -61,11 +61,7 @@ public class AdminAudit {
             if (next.isEmpty()) return;
         }
         try {
-            int rows = db.update("""
-                    INSERT INTO sys_admin_audit_log
-                    (operator_id,target_type,target_id,action,before_json,after_json,request_id,created_at)
-                    VALUES (?,?,?,?,?,?,?,UTC_TIMESTAMP(6))
-                    """, UserContext.currentUserId(), type, id, before == null ? "CREATE" : "UPDATE",
+            int rows = adminAudit.append(UserContext.currentUserId(), type, id, before == null ? "CREATE" : "UPDATE",
                     previous == null ? null : previous.toString(), next.toString(), RequestContext.currentRequestId());
             if (rows != 1) throw new IllegalStateException("审计记录未写入");
         } catch (org.springframework.dao.DataAccessException ex) {

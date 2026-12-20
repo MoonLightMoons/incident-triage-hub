@@ -4,17 +4,16 @@ import com.g01.incident.common.ErrorCode;
 import com.g01.incident.exception.BusinessException;
 import com.g01.incident.foundation.Models.LlmConfigChange;
 import com.g01.incident.foundation.Models.LlmConfigView;
+import com.g01.incident.mapper.LlmConfigMapper;
 import com.g01.incident.security.SecretCipher;
 import com.g01.incident.service.assessment.PreviewAssessmentCache;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
-import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -62,14 +61,14 @@ public class LlmConfigService {
         }
     }
 
-    private final JdbcTemplate db;
+    private final LlmConfigMapper llmConfig;
     private final AdminAudit audit;
     private final SecretCipher cipher;
     private final PreviewAssessmentCache previewCache;
     private final RuntimeConfig envFallback;
     private volatile RuntimeConfig cached;
 
-    public LlmConfigService(JdbcTemplate db,
+    public LlmConfigService(LlmConfigMapper llmConfig,
                             AdminAudit audit,
                             SecretCipher cipher,
                             PreviewAssessmentCache previewCache,
@@ -78,7 +77,7 @@ public class LlmConfigService {
                             @Value("${AI_MODEL:}") String envModel,
                             @Value("${AI_CONNECT_TIMEOUT_MS:3000}") int envConnect,
                             @Value("${AI_READ_TIMEOUT_MS:15000}") int envRead) {
-        this.db = db;
+        this.llmConfig = llmConfig;
         this.audit = audit;
         this.cipher = cipher;
         this.previewCache = previewCache;
@@ -174,24 +173,7 @@ public class LlmConfigService {
         LlmConfigView nextView = next.toView();
         String encryptedKey = cipher.encrypt(next.apiKey());
         if (!"DATABASE".equals(before.source()) || keyChanged || !beforeView.equals(nextView)) {
-            db.update("""
-                    INSERT INTO biz_llm_config
-                    (id, enabled, base_url, api_key, model_name, temperature, max_tokens,
-                     connect_timeout_ms, read_timeout_ms, system_prompt, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))
-                    ON DUPLICATE KEY UPDATE
-                        enabled = VALUES(enabled),
-                        base_url = VALUES(base_url),
-                        api_key = VALUES(api_key),
-                        model_name = VALUES(model_name),
-                        temperature = VALUES(temperature),
-                        max_tokens = VALUES(max_tokens),
-                        connect_timeout_ms = VALUES(connect_timeout_ms),
-                        read_timeout_ms = VALUES(read_timeout_ms),
-                        system_prompt = VALUES(system_prompt),
-                        updated_at = UTC_TIMESTAMP(6)
-                    """,
-                    SINGLETON_ID,
+            llmConfig.upsert(SINGLETON_ID, new LlmConfigMapper.StoredConfig(
                     next.enabled() ? 1 : 0,
                     next.baseUrl(),
                     encryptedKey,
@@ -201,7 +183,7 @@ public class LlmConfigService {
                     next.connectTimeoutMs(),
                     next.readTimeoutMs(),
                     next.systemPrompt()
-            );
+            ));
             audit.llmConfig(beforeView, nextView);
         }
         Runnable applyAfterCommit = () -> {
@@ -266,30 +248,11 @@ public class LlmConfigService {
     }
 
     private RuntimeConfig load(boolean lock) {
-        List<RuntimeConfig> rows = db.query("""
-                SELECT enabled, base_url, api_key, model_name, temperature, max_tokens,
-                       connect_timeout_ms, read_timeout_ms, system_prompt
-                FROM biz_llm_config WHERE id = ?
-                """ + (lock ? " FOR UPDATE" : ""),
-                (rs, rowNum) -> {
-                    Integer maxTokens = rs.getObject("max_tokens") == null ? null : rs.getInt("max_tokens");
-                    BigDecimal temp = rs.getBigDecimal("temperature");
-                    return new RuntimeConfig(
-                            rs.getInt("enabled") == 1,
-                            rs.getString("base_url"),
-                            cipher.decrypt(rs.getString("api_key")),
-                            rs.getString("model_name"),
-                            temp == null ? 0.3 : temp.doubleValue(),
-                            maxTokens,
-                            rs.getInt("connect_timeout_ms"),
-                            rs.getInt("read_timeout_ms"),
-                            rs.getString("system_prompt"),
-                            "DATABASE"
-                    );
-                },
-                SINGLETON_ID
-        );
-        return rows.isEmpty() ? envFallback : rows.getFirst();
+        var row = llmConfig.load(SINGLETON_ID, lock);
+        if (row == null) return envFallback;
+        return new RuntimeConfig(row.enabled() == 1, row.baseUrl(), cipher.decrypt(row.encryptedKey()),
+                row.modelName(), row.temperature() == null ? 0.3 : row.temperature().doubleValue(),
+                row.maxTokens(), row.connectTimeoutMs(), row.readTimeoutMs(), row.systemPrompt(), "DATABASE");
     }
 
     static void validateUrl(String url) {

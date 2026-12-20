@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.g01.incident.mapper.DiscussionMapper">
+    <select id="recentActions" resultType="com.g01.incident.mapper.DiscussionMapper$RecentAction">
+        SELECT action_type, action_detail, verify_method, expected_result
+        FROM biz_incident_action WHERE incident_id = #{incidentId}
+        ORDER BY created_at DESC, id DESC LIMIT 5
+    </select>
+    <select id="history" resultType="com.g01.incident.service.assessment.AiDiscussionService$DiscussionItem">
+        SELECT d.id, d.role, d.operator_id, u.real_name AS operator_name, d.content,
+               d.assessment_id, d.engine_type, d.model_name, d.latency_ms, d.created_at
+        FROM biz_ai_discussion d JOIN sys_user u ON u.id = d.operator_id
+        WHERE d.incident_id = #{incidentId}
+        ORDER BY d.created_at, d.id
+    </select>
+</mapper>

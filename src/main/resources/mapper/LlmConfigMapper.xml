@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.g01.incident.mapper.LlmConfigMapper">
+    <select id="load" resultType="com.g01.incident.mapper.LlmConfigMapper$StoredConfig">
+        SELECT enabled, base_url, api_key AS encrypted_key, model_name, temperature, max_tokens,
+               connect_timeout_ms, read_timeout_ms, system_prompt
+        FROM biz_llm_config WHERE id = #{id}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+    <insert id="upsert">
+        INSERT INTO biz_llm_config
+            (id, enabled, base_url, api_key, model_name, temperature, max_tokens,
+             connect_timeout_ms, read_timeout_ms, system_prompt, updated_at)
+        VALUES (#{id}, #{row.enabled}, #{row.baseUrl}, #{row.encryptedKey}, #{row.modelName},
+                #{row.temperature}, #{row.maxTokens}, #{row.connectTimeoutMs}, #{row.readTimeoutMs},
+                #{row.systemPrompt}, UTC_TIMESTAMP(6))
+        ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), base_url = VALUES(base_url),
+            api_key = VALUES(api_key), model_name = VALUES(model_name), temperature = VALUES(temperature),
+            max_tokens = VALUES(max_tokens), connect_timeout_ms = VALUES(connect_timeout_ms),
+            read_timeout_ms = VALUES(read_timeout_ms), system_prompt = VALUES(system_prompt),
+            updated_at = UTC_TIMESTAMP(6)
+    </insert>
+</mapper>
