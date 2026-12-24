@@ -2,9 +2,9 @@ package com.g01.incident.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.g01.incident.model.entity.Incident;
-import com.g01.incident.model.vo.IncidentDetailRow;
-import com.g01.incident.model.vo.IncidentSummaryVO;
+import com.g01.incident.entity.Incident;
+import com.g01.incident.vo.IncidentDetailRow;
+import com.g01.incident.vo.IncidentSummaryVO;
 import java.time.LocalDateTime;
 import org.apache.ibatis.annotations.Param;
 

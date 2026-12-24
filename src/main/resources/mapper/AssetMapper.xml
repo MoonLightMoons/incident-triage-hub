@@ -3,18 +3,18 @@
 <mapper namespace="com.g01.incident.mapper.AssetMapper">
     <sql id="columns">id, asset_code, asset_name, category, criticality, owner_name, sla_response_min, status</sql>
 
-    <select id="search" resultType="com.g01.incident.foundation.Models$Asset">
+    <select id="search" resultType="com.g01.incident.vo.Asset">
         SELECT <include refid="columns"/> FROM biz_asset
         WHERE (LOCATE(#{keyword}, asset_code) > 0 OR LOCATE(#{keyword}, asset_name) > 0)
         <if test="category != null">AND category = #{category}</if>
         <if test="status != null">AND status = #{status}</if>
         ORDER BY id DESC
     </select>
-    <select id="find" resultType="com.g01.incident.foundation.Models$Asset">
+    <select id="find" resultType="com.g01.incident.vo.Asset">
         SELECT <include refid="columns"/> FROM biz_asset WHERE id = #{id}
         <if test="lock">FOR UPDATE</if>
     </select>
-    <select id="findByCode" resultType="com.g01.incident.foundation.Models$Asset">
+    <select id="findByCode" resultType="com.g01.incident.vo.Asset">
         SELECT <include refid="columns"/> FROM biz_asset WHERE asset_code = #{code}
     </select>
     <insert id="create">

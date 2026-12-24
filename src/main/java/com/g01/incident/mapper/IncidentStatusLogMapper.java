@@ -1,7 +1,7 @@
 package com.g01.incident.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.g01.incident.model.entity.IncidentStatusLog;
+import com.g01.incident.entity.IncidentStatusLog;
 
 /**
  * 状态变更日志 Mapper（成员 B 主责）。

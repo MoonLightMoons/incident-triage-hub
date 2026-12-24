@@ -9,9 +9,9 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.g01.incident.common.enums.SeverityCode;
-import com.g01.incident.foundation.CatalogService;
-import com.g01.incident.foundation.LlmConfigService.RuntimeConfig;
-import com.g01.incident.foundation.Models.Rule;
+import com.g01.incident.service.CatalogService;
+import com.g01.incident.service.LlmConfigService.RuntimeConfig;
+import com.g01.incident.vo.Rule;
 import com.g01.incident.service.rule.LocalRuleEngine;
 import com.sun.net.httpserver.HttpServer;
 import java.io.OutputStream;

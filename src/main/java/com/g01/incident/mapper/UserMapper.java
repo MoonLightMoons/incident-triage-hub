@@ -2,7 +2,7 @@ package com.g01.incident.mapper;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.g01.incident.common.enums.UserRole;
-import com.g01.incident.foundation.Models.User;
+import com.g01.incident.vo.User;
 import com.g01.incident.security.AuthState;
 import java.util.List;
 import org.apache.ibatis.annotations.Param;

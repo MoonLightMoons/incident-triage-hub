@@ -10,7 +10,7 @@
 -->
 <mapper namespace="com.g01.incident.mapper.TimelineMapper">
 
-    <select id="selectTimeline" resultType="com.g01.incident.model.vo.TimelineEntryVO">
+    <select id="selectTimeline" resultType="com.g01.incident.vo.TimelineEntryVO">
         SELECT t.id             AS id,
                t.entryType      AS entryType,
                t.operatorId     AS operatorId,
