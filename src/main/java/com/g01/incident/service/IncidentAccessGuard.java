@@ -4,8 +4,8 @@ import com.g01.incident.common.ErrorCode;
 import com.g01.incident.common.enums.IncidentStatus;
 import com.g01.incident.common.enums.UserRole;
 import com.g01.incident.exception.BusinessException;
-import com.g01.incident.model.entity.Incident;
-import com.g01.incident.model.vo.IncidentDetailRow;
+import com.g01.incident.entity.Incident;
+import com.g01.incident.vo.IncidentDetailRow;
 import org.springframework.stereotype.Component;
 
 /**

@@ -1,10 +1,10 @@
 package com.g01.incident.mapper;
 
-import com.g01.incident.model.row.ActionInsertRow;
-import com.g01.incident.model.row.AssessmentInsertRow;
-import com.g01.incident.model.row.AssetRow;
-import com.g01.incident.model.vo.ActionVO;
-import com.g01.incident.model.vo.AssessmentVO;
+import com.g01.incident.row.ActionInsertRow;
+import com.g01.incident.row.AssessmentInsertRow;
+import com.g01.incident.row.AssetRow;
+import com.g01.incident.vo.ActionVO;
+import com.g01.incident.vo.AssessmentVO;
 import java.util.List;
 import org.apache.ibatis.annotations.Param;
 

@@ -1,7 +1,7 @@
 package com.g01.incident.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.g01.incident.model.entity.AiDiscussion;
+import com.g01.incident.entity.AiDiscussion;
 import com.g01.incident.service.assessment.AiDiscussionService.DiscussionItem;
 import java.util.List;
 import org.apache.ibatis.annotations.Param;

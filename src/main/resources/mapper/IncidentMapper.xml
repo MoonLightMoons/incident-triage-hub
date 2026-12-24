@@ -14,14 +14,14 @@
 <mapper namespace="com.g01.incident.mapper.IncidentMapper">
 
     <!-- 冲突判定专用当前读：绕过 RR 快照，直接读最新已提交版本并加行锁 -->
-    <select id="selectForUpdate" resultType="com.g01.incident.model.entity.Incident">
+    <select id="selectForUpdate" resultType="com.g01.incident.entity.Incident">
         SELECT *
         FROM biz_incident
         WHERE id = #{id}
         FOR UPDATE
     </select>
 
-    <select id="selectDetail" resultType="com.g01.incident.model.vo.IncidentDetailRow">
+    <select id="selectDetail" resultType="com.g01.incident.vo.IncidentDetailRow">
         SELECT i.id                        AS id,
                i.incident_no               AS incidentNo,
                i.title                     AS title,
@@ -53,7 +53,7 @@
         WHERE i.id = #{id}
     </select>
 
-    <select id="selectPage" resultType="com.g01.incident.model.vo.IncidentSummaryVO">
+    <select id="selectPage" resultType="com.g01.incident.vo.IncidentSummaryVO">
         SELECT i.id               AS id,
                i.incident_no      AS incidentNo,
                i.title            AS title,

@@ -1,6 +1,6 @@
 package com.g01.incident.mapper;
 
-import com.g01.incident.model.vo.TimelineEntryVO;
+import com.g01.incident.vo.TimelineEntryVO;
 import java.util.List;
 import org.apache.ibatis.annotations.Param;
 

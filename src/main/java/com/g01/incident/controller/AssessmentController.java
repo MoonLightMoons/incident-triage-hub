@@ -2,7 +2,7 @@ package com.g01.incident.controller;
 
 import com.g01.incident.common.Result;
 import com.g01.incident.common.enums.UserRole;
-import com.g01.incident.model.vo.AssessmentVO;
+import com.g01.incident.vo.AssessmentVO;
 import com.g01.incident.security.RequireRole;
 import com.g01.incident.security.UserContext;
 import com.g01.incident.service.assessment.AiDiscussionService;

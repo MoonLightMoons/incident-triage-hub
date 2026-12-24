@@ -1,7 +1,7 @@
 package com.g01.incident.service.port;
 
 import com.g01.incident.common.PageResponse;
-import com.g01.incident.model.vo.AssessmentVO;
+import com.g01.incident.vo.AssessmentVO;
 import java.time.LocalDateTime;
 
 /** 评估计算在写事务外进行。落库和采纳标记与对应的工单变更共用事务。 */

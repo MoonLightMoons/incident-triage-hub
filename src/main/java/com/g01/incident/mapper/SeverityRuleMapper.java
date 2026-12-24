@@ -1,6 +1,6 @@
 package com.g01.incident.mapper;
 
-import com.g01.incident.foundation.Models.Rule;
+import com.g01.incident.vo.Rule;
 import java.util.List;
 import org.apache.ibatis.annotations.Param;
 

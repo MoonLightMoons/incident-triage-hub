@@ -5,7 +5,7 @@
 
     <!-- ============ 1. 资产（成员 A）：只读 ============ -->
 
-    <select id="selectAssetById" resultType="com.g01.incident.model.row.AssetRow">
+    <select id="selectAssetById" resultType="com.g01.incident.row.AssetRow">
         SELECT id,
                asset_code        AS assetCode,
                asset_name        AS assetName,
@@ -18,7 +18,7 @@
     </select>
 
     <!-- 事务内共享锁：上报途中若管理员并发停用该资产，本次上报将等待其提交后按最新状态判定 -->
-    <select id="selectAssetForShare" resultType="com.g01.incident.model.row.AssetRow">
+    <select id="selectAssetForShare" resultType="com.g01.incident.row.AssetRow">
         SELECT id,
                asset_code        AS assetCode,
                asset_name        AS assetName,
@@ -45,7 +45,7 @@
     <!-- ============ 3. 评估记录读写 ============ -->
 
     <insert id="insertAssessment" useGeneratedKeys="true" keyProperty="id"
-            parameterType="com.g01.incident.model.row.AssessmentInsertRow">
+            parameterType="com.g01.incident.row.AssessmentInsertRow">
         INSERT INTO biz_ai_assessment (incident_id, engine_type, model_name, suggested_severity,
                                        impact_score, affected_scope, root_cause_guess,
                                        mitigation_steps, is_adopted, latency_ms, created_at)
@@ -69,13 +69,13 @@
         a.created_at         AS createdAt
     </sql>
 
-    <select id="selectAssessmentById" resultType="com.g01.incident.model.vo.AssessmentVO">
+    <select id="selectAssessmentById" resultType="com.g01.incident.vo.AssessmentVO">
         SELECT <include refid="assessmentColumns"/>
         FROM biz_ai_assessment a
         WHERE a.id = #{assessmentId}
     </select>
 
-    <select id="selectFirstAssessment" resultType="com.g01.incident.model.vo.AssessmentVO">
+    <select id="selectFirstAssessment" resultType="com.g01.incident.vo.AssessmentVO">
         SELECT <include refid="assessmentColumns"/>
         FROM biz_ai_assessment a
         WHERE a.incident_id = #{incidentId}
@@ -83,7 +83,7 @@
         LIMIT 1
     </select>
 
-    <select id="selectAssessments" resultType="com.g01.incident.model.vo.AssessmentVO">
+    <select id="selectAssessments" resultType="com.g01.incident.vo.AssessmentVO">
         SELECT <include refid="assessmentColumns"/>
         FROM biz_ai_assessment a
         WHERE a.incident_id = #{incidentId}
@@ -106,14 +106,14 @@
     <!-- ============ 4. 处置记录写入 ============ -->
 
     <insert id="insertAction" useGeneratedKeys="true" keyProperty="id"
-            parameterType="com.g01.incident.model.row.ActionInsertRow">
+            parameterType="com.g01.incident.row.ActionInsertRow">
         INSERT INTO biz_incident_action (incident_id, operator_id, action_type, action_detail,
                                          cost_minutes, verify_method, expected_result, created_at)
         VALUES (#{incidentId}, #{operatorId}, #{actionType}, #{actionDetail},
                 #{costMinutes}, #{verifyMethod}, #{expectedResult}, #{createdAt})
     </insert>
 
-    <select id="selectActionById" resultType="com.g01.incident.model.vo.ActionVO">
+    <select id="selectActionById" resultType="com.g01.incident.vo.ActionVO">
         SELECT a.id             AS id,
                a.incident_id    AS incidentId,
                a.operator_id    AS operatorId,

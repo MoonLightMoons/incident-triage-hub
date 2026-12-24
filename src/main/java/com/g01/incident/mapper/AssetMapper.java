@@ -1,8 +1,8 @@
 package com.g01.incident.mapper;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.g01.incident.foundation.Models.Asset;
-import com.g01.incident.foundation.Models.NewAsset;
+import com.g01.incident.vo.Asset;
+import com.g01.incident.dto.NewAsset;
 import org.apache.ibatis.annotations.Param;
 
 public interface AssetMapper {

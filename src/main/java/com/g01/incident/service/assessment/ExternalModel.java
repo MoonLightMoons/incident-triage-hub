@@ -2,11 +2,11 @@ package com.g01.incident.service.assessment;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.g01.incident.foundation.CatalogService;
-import com.g01.incident.foundation.LlmConfigService;
-import com.g01.incident.foundation.LlmConfigService.RuntimeConfig;
-import com.g01.incident.foundation.LocalRuleService;
-import com.g01.incident.foundation.Models.Rule;
+import com.g01.incident.service.CatalogService;
+import com.g01.incident.service.LlmConfigService;
+import com.g01.incident.service.LlmConfigService.RuntimeConfig;
+import com.g01.incident.service.LocalRuleService;
+import com.g01.incident.vo.Rule;
 import com.g01.incident.service.rule.LocalRuleEngine;
 import com.g01.incident.service.rule.SensitiveTextDetector;
 import java.net.URI;
